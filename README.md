@@ -67,6 +67,31 @@ Using `split_dataset.py` (`burst_window_ms = 2000`), **5,049** raw images across
 | `test/normal` | 447 | 149 | 149 |
 | `test/anomalous` | 1,440 | 480 | 475 |
 
+### Download Dataset (Hugging Face)
+
+The full Temi image dataset (**5,049** frames + `metadata.csv`, ~3.8 GB) is hosted on Hugging Face so you can browse the splits online and download them directly into `dataset_temi/`:
+
+- **Dataset Repository:** [`Alex-rohega/Temi-anomaly-detection`](https://huggingface.co/datasets/Alex-rohega/Temi-anomaly-detection)
+
+**Option A — Hugging Face CLI (`huggingface_hub >= 1.0`):**
+
+```bash
+pip install -U huggingface_hub
+hf download Alex-rohega/Temi-anomaly-detection --repo-type dataset --local-dir dataset_temi
+```
+
+**Option B — Python (`huggingface_hub`):**
+
+```python
+from huggingface_hub import snapshot_download
+
+snapshot_download(
+    repo_id="Alex-rohega/Temi-anomaly-detection",
+    repo_type="dataset",
+    local_dir="dataset_temi",
+)
+```
+
 ---
 
 ## Installation & Usage
@@ -77,6 +102,10 @@ Using `split_dataset.py` (`burst_window_ms = 2000`), **5,049** raw images across
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r dataset_temi/requirements.txt
+pip install -U huggingface_hub
+
+# Download the dataset into dataset_temi/
+hf download Alex-rohega/Temi-anomaly-detection --repo-type dataset --local-dir dataset_temi
 cd dataset_temi
 ```
 
