@@ -24,7 +24,7 @@ All pipeline source files live under [`dataset_temi/`](dataset_temi/):
 
 ## Architectures & Training Setup
 
-- **Patch Preprocessing**: Full `1920×1080` RGB frames are divided into `256×256` patches with `20%` overlap (60 patches per frame) and normalized to `[-1, 1]`. Pixel-level anomaly maps are stitched by averaging overlapping patch residuals $R(u, v) = |x - \hat{x}| \in [0, 1]$, and image-level scores use the `99.0`th percentile of the per-frame residual map.
+- **Patch Preprocessing**: Full `1920×1080` RGB frames are divided from origin `(y=0, x=0)` into `256×256` patches with a nominal `20%` overlap (`stride = 205 px`, snapping the final patch to the frame border with final steps of `4 px` in `y` and `24 px` in `x`, yielding `6×10 = 60` patches per frame) and normalized to `[-1, 1]`. Image-level anomaly scores compute the `99.0`th percentile (`p99`) on each individual `256×256` patch residual **before** stitching and take the maximum across the 60 patches (`infer_full_frame` in `metrics.py`). Separately, overlapping patch residuals are averaged into $R(u, v) = \text{mean}_{RGB}|x_{01} - \hat{x}_{01}| \in [0, 1]$ for visualization and auxiliary pixel analysis.
 - **Level A — `Conv-AE` (`ConvAutoencoder`)**:
   - Architecture: `256 -> 128 -> 64 -> 32 -> 16 -> 8 -> z (256) -> 256` using nearest-neighbor `Upsample` + `3×3` convolutions to prevent checkerboard artifacts.
   - Loss & Training: `0.5 * (1 - SSIM) + 0.5 * L1`, `lr = 1e-4`, `batch_size = 32`, up to `100` epochs with early stopping (`patience = 15`).
@@ -187,9 +187,35 @@ Evaluated on **624** held-out test frames (`149` normal, `475` anomalous; `1920�
 | **Image Precision** | **0.9833** | 0.9631 |
 | **Image Recall** | **0.9916** | 0.9347 |
 | **Image Specificity** (`tau_img*`) | **0.9463** | 0.8859 |
-| **Normal Pixel FPR** | **0.0005** | 0.0005 |
-| **GPU Full-Frame Median Latency** | **44.01 ms** | 46.13 ms |
-| **GPU Full-Frame P95 Latency** | **44.44 ms** | 47.18 ms |
-| **GPU Throughput** | **22.72 FPS** | 21.68 FPS |
+| **Normal Pixel FPR (`tau_px`, ≥25 px)** | **0.000475** (`146,802 / 308,966,400 px`) | 0.000501 (`154,643 / 308,966,400 px`) |
+| **Pixel-Map Specificity (0 comp. ≥25 px)** | **0.0738** (`11 / 149`) | 0.0201 (`3 / 149`) |
+| **GPU 60-Patch Batch Median Latency** | **44.01 ms** | 46.13 ms |
+| **GPU 60-Patch Batch P95 Latency** | **44.44 ms** | 47.18 ms |
+| **GPU 60-Patch Batch Throughput** | **22.72 frames/s** (`730.67 patches/s` single patch) | 21.68 frames/s (`701.87 patches/s` single patch) |
 
-> **Note:** Pixel-level localization metrics (Pixel AUROC, Pixel AUPRC, Pixel F1, and Pixel IoU with `>= 25 px` connected-component filtering) are computed automatically when binary ground-truth masks are provided in `val/masks/` and `test/masks/`.
+> **Notes:**
+> - **GPU Benchmark Scope (`benchmark_gpu_latency`)**: Measures exclusively `model.reconstruct_and_residual()` on synthetic tensors resident in GPU VRAM (RTX 3060 12 GB; 50 warm-up + 200 timed iterations with `torch.cuda.synchronize()`). It reports `patches/s` for a single `256×256` patch and `frames/s` for a 60-patch batch, **excluding** camera capture, JPEG decoding, CPU cropping/preprocessing, CPU↔GPU transfers, residual stitching, `p99` scoring, `izif` discriminator passes, morphological filtering, and decision logic.
+> - **Session & Protocol Scope**: Normal sessions (`FirstSession`, `FirstSession2`) were captured on Nov 25, 2026 and the anomalous session (`anomalous`, single mounting setup) on Nov 27, 2026 (test median illuminance `109` vs. `130` lux). Burst splitting (`2000 ms`) and SHA-256 checks verify zero shared bursts or exact hashes across splits, but do not isolate session/illuminance/mounting effects.
+> - **Pixel-Level Ground Truth**: No manual pixel masks were provided (`has_pixel_masks = false`); therefore Pixel AUROC, Pixel AUPRC, Pixel F1, and Pixel IoU are `N/A`.
+
+---
+
+## Audit Artifacts & Verification
+
+Self-contained audit records and verification scripts live under [`audit_artifacts/`](audit_artifacts/):
+
+| Artifact | Description |
+| :--- | :--- |
+| [`audit_artifacts/split_manifest.json`](audit_artifacts/split_manifest.json) | Complete chronological burst-level split manifest (`5,049` raw captures → `1,678` stabilized deduplicated frames; zero shared SHA-256 hashes across splits). |
+| [`audit_artifacts/frame_registry.csv`](audit_artifacts/frame_registry.csv) | Frame-level traceability registry linking all `1,678` valid frames (`split`, `label`, `session`, `capture_date`, `mounting_id`, `waypoint`, `filename`, `lux`, `sha256`). |
+| [`audit_artifacts/predictions_test_seed42.csv`](audit_artifacts/predictions_test_seed42.csv) | Per-frame held-out test predictions (`N = 624`, seed `42`) with labels, `p99` and `izif` scores, frozen validation thresholds (`tau_img*`, `tau_izif*`, `tau_px`), and filtered mask pixel counts. |
+| [`audit_artifacts/comparison_summary.json`](audit_artifacts/comparison_summary.json) | Full JSON benchmark and evaluation summary generated by `train_and_eval.py`. |
+| [`audit_artifacts/verify_audit.py`](audit_artifacts/verify_audit.py) | Verification script reproducing dataset counts, session-class-partition cross-tabs, 60-patch grid coordinates, stratified metrics, and Table 3 results. |
+
+Run the verification script from the repository root:
+
+```bash
+python3 audit_artifacts/verify_audit.py
+# Or, when the dataset & checkpoints are downloaded locally, also verify the gallery frame_0621_wp3 score:
+python3 audit_artifacts/verify_audit.py --check_gallery
+```
