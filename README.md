@@ -1,0 +1,166 @@
+# Temi Surface Anomaly Detection
+
+Unsupervised surface anomaly detection and localization pipeline for **Temi Platform + Samsung Galaxy Tab A9+** (`1920×1080` inspection frames), comparing a **Convolutional Autoencoder (`Conv-AE`, Level A baseline)** and **`f-AnoGAN` (Level B, Schlegl et al., 2019)**, with Phase 0 validation support for **MVTec AD** (`tile`, `carpet`).
+
+---
+
+## Repository Structure
+
+All pipeline source files live under [`dataset_temi/`](dataset_temi/):
+
+| File | Description |
+| :--- | :--- |
+| [`config.py`](dataset_temi/config.py) | Centralized `ExperimentConfig` dataclass (dataset paths, patch grid, seeds, hyperparameters, morphological filter, and GPU benchmark settings). |
+| [`models.py`](dataset_temi/models.py) | `ConvAutoencoder` (5-layer convolutional encoder/decoder, `z_dim=256`) and `FAnoGAN` (`Generator`, WGAN-GP `Discriminator` with `InstanceNorm2d`, `FastEncoder` with `z_dim=128`). |
+| [`losses.py`](dataset_temi/losses.py) | Differentiable `SSIMLoss`, combined `SSIML1Loss`, WGAN-GP `compute_gradient_penalty`, and `izif_encoder_loss`. |
+| [`dataset.py`](dataset_temi/dataset.py) | Optional camera undistortion (`cv2.undistort`) and ROI cropping, `256×256` overlapping patch grid extraction (`20%` overlap with 100% edge coverage), and dataset loaders for Temi and MVTec AD. |
+| [`metrics.py`](dataset_temi/metrics.py) | Full-frame residual stitching, `StreamingPixelHistogram` (4096 bins for memory-efficient `tau*` calibration), 8-connected morphological filtering (`>= 25 px`), image/pixel evaluation metrics, qualitative TP/FP/FN gallery generation, and GPU latency benchmarking (50 warm-up + 200 timed iterations with `torch.cuda.synchronize`). |
+| [`train_and_eval.py`](dataset_temi/train_and_eval.py) | Main CLI supporting `metadata.csv` filtering, normal-only training mode, full labeled validation/test evaluation, multi-seed comparison tables, and `--eval_checkpoint`. |
+| [`merge_datasets.py`](dataset_temi/merge_datasets.py) | Merges multiple Temi capture sessions safely with sequential `frame_id` reindexing, optional SHA-256 verification/deduplication, and `nav_status` filtering. |
+| [`split_dataset.py`](dataset_temi/split_dataset.py) | Burst-aware chronological dataset splitter (70/15/15 normal per `source_folder`, 0/30/70 anomalous) preventing consecutive burst leakage across splits. |
+| [`requirements.txt`](dataset_temi/requirements.txt) | Python dependencies (`torch>=2.2.0`, `torchvision>=0.17.0`, `opencv-python>=4.9.0`, `numpy>=1.26.0`, `scikit-learn>=1.4.0`, `matplotlib>=3.8.0`, `tqdm>=4.66.0`, `Pillow>=10.2.0`). |
+
+---
+
+## Architectures & Training Setup
+
+- **Patch Preprocessing**: Full `1920×1080` RGB frames are divided into `256×256` patches with `20%` overlap (60 patches per frame) and normalized to `[-1, 1]`. Pixel-level anomaly maps are stitched by averaging overlapping patch residuals $R(u, v) = |x - \hat{x}| \in [0, 1]$, and image-level scores use the `99.0`th percentile of the per-frame residual map.
+- **Level A — `Conv-AE` (`ConvAutoencoder`)**:
+  - Architecture: `256 -> 128 -> 64 -> 32 -> 16 -> 8 -> z (256) -> 256` using nearest-neighbor `Upsample` + `3×3` convolutions to prevent checkerboard artifacts.
+  - Loss & Training: `0.5 * (1 - SSIM) + 0.5 * L1`, `lr = 1e-4`, `batch_size = 32`, up to `100` epochs with early stopping (`patience = 15`).
+- **Level B — `f-AnoGAN` (`FAnoGAN`)**:
+  - Stage 1 (WGAN-GP): `Generator` + `Discriminator` (`InstanceNorm2d` to preserve the Lipschitz constraint), `z_dim = 128`, `n_critic = 5`, `lambda_gp = 10.0`, `100` epochs, `lr = 2e-4`.
+  - Stage 2 (`FastEncoder`, *izif*): `||x - G(E(x))||_2^2 + kappa * ||f(x) - f(G(E(x)))||_2^2` with `kappa = 1.0`, `50` epochs, early stopping (`patience = 10`).
+- **Post-Processing & Calibration**:
+  - Pixel threshold `tau*` is calibrated strictly on `val/` (maximizing pixel F1 when pixel masks are present, or using the `99.9`th percentile of normal validation residuals otherwise).
+  - Binary anomaly masks retain 8-connected components with area `>= 25 px`.
+
+---
+
+## Dataset Layout & Preparation
+
+Expected directory structure under `dataset_temi/`:
+
+```text
+dataset_temi/
+├── train/
+│   └── normal/                  # 100% normal training frames (+ optional metadata.csv)
+├── val/
+│   ├── normal/                  # Normal validation frames (+ optional metadata.csv)
+│   ├── anomalous/               # Anomalous validation frames (+ optional metadata.csv)
+│   └── masks/                   # Optional binary ground-truth masks
+└── test/
+    ├── normal/                  # Held-out normal frames (+ optional metadata.csv)
+    ├── anomalous/               # Held-out anomalous frames (+ optional metadata.csv)
+    └── masks/                   # Optional binary ground-truth masks
+```
+
+### Burst-Aware Temi Dataset Split
+
+Using `split_dataset.py` (`burst_window_ms = 2000`), **5,049** raw images across 6 waypoints (`wp1`–`wp6`) were partitioned chronologically without burst leakage across splits:
+
+| Split | Raw Images | Bursts | Stabilized Deduplicated Frames |
+| :--- | ---: | ---: | ---: |
+| `train/normal` | 2,094 | 698 | 698 |
+| `val/normal` | 450 | 150 | 150 |
+| `val/anomalous` | 618 | 206 | 206 |
+| `test/normal` | 447 | 149 | 149 |
+| `test/anomalous` | 1,440 | 480 | 475 |
+
+---
+
+## Installation & Usage
+
+### 1. Environment Setup
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r dataset_temi/requirements.txt
+cd dataset_temi
+```
+
+### 2. Merge Capture Sessions (Optional)
+
+```bash
+python3 merge_datasets.py \
+  --inputs /path/to/session_1 /path/to/session_2 \
+  --output /path/to/merged_normal \
+  --verify_sha256 \
+  --deduplicate_sha256
+```
+
+### 3. Burst-Aware Chronological Split
+
+```bash
+python3 split_dataset.py --data_root . --burst_window_ms 2000
+```
+
+### 4. Phase 0 Verification on MVTec AD (`tile` or `carpet`)
+
+```bash
+python3 train_and_eval.py \
+  --dataset_type mvtec \
+  --data_root ./mvtec_ad \
+  --mvtec_category tile \
+  --output_dir ./outputs_mvtec_tile
+```
+
+### 5. Training & Evaluation on the Temi Dataset
+
+Run both models (`conv_ae` and `f_anogan`) with stabilized, burst-deduplicated frames:
+
+```bash
+python3 train_and_eval.py \
+  --dataset_type temi \
+  --data_root . \
+  --output_dir ./outputs_temi \
+  --deduplicate_bursts \
+  --only_stabilized
+```
+
+Train a single architecture or evaluate an existing checkpoint without retraining:
+
+```bash
+# Train only Conv-AE or only f-AnoGAN
+python3 train_and_eval.py --dataset_type temi --data_root . --output_dir ./outputs_temi --only_conv_ae --deduplicate_bursts --only_stabilized
+python3 train_and_eval.py --dataset_type temi --data_root . --output_dir ./outputs_temi --only_f_anogan --deduplicate_bursts --only_stabilized
+
+# Evaluate an existing checkpoint on val/ and test/
+python3 train_and_eval.py --dataset_type temi --data_root . --output_dir ./outputs_temi --eval_checkpoint ./outputs_temi/conv_ae/seed_42/best_conv_ae.pt
+```
+
+### Key CLI Flags (`train_and_eval.py`)
+
+| Flag | Description |
+| :--- | :--- |
+| `--only_stabilized` | Keep only frames with `nav_status == STATIC_STABILIZED` (drops `STATIC_SETTLING` and `MOVING`). |
+| `--deduplicate_bursts` | Keep one stabilized frame per waypoint burst (`2000 ms` window). |
+| `--mode_filter` | Filter frames by the `mode` column in `metadata.csv` (e.g., `STATIC_SLAM_AUTO`). |
+| `--min_lux` / `--max_lux` | Filter frames by ambient illuminance range (`lux`). |
+| `--camera_calib_npz` | Path to `.npz` camera calibration file containing `K` and `dist_coeffs`. |
+| `--roi_bbox X1 Y1 X2 Y2` | Optional region-of-interest crop coordinates on the `1920×1080` frame. |
+| `--seeds` | Random seeds for multi-seed runs (default: `42 123 2024`). |
+| `--max_patches_per_epoch` | Max random patches sampled per epoch (`0` uses 100% of patches; default: `10000`). |
+| `--eval_checkpoint` | Path to a saved `best_*.pt` checkpoint to calibrate thresholds and evaluate without retraining. |
+
+---
+
+## Held-Out Evaluation Results (Temi Dataset, Seed 42)
+
+Evaluated on **624** held-out test frames (`149` normal, `475` anomalous; `1920×1080` = `60` patches/frame) using `--deduplicate_bursts --only_stabilized`:
+
+| Metric | `Conv-AE` | `f-AnoGAN` |
+| :--- | ---: | ---: |
+| **Image AUROC** | **0.9934** | 0.9780 (`izif`: 0.9014) |
+| **Image AUPRC** | **0.9976** | 0.9935 (`izif`: 0.9613) |
+| **Image F1-Score** (`tau_img*`) | **0.9874** | 0.9487 (`izif`: 0.9244) |
+| **Image Precision** | **0.9833** | 0.9631 |
+| **Image Recall** | **0.9916** | 0.9347 |
+| **Image Specificity** (`tau_img*`) | **0.9463** | 0.8859 |
+| **Normal Pixel FPR** | **0.0005** | 0.0005 |
+| **GPU Full-Frame Median Latency** | **44.01 ms** | 46.13 ms |
+| **GPU Full-Frame P95 Latency** | **44.44 ms** | 47.18 ms |
+| **GPU Throughput** | **22.72 FPS** | 21.68 FPS |
+
+> **Note:** Pixel-level localization metrics (Pixel AUROC, Pixel AUPRC, Pixel F1, and Pixel IoU with `>= 25 px` connected-component filtering) are computed automatically when binary ground-truth masks are provided in `val/masks/` and `test/masks/`.

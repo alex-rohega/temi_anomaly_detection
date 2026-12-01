@@ -1,0 +1,29 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Raw datasets & split manifests
+dataset_temi/train/
+dataset_temi/val/
+dataset_temi/test/
+dataset_temi/split_manifest.json
+mvtec_ad/
+
+# Training outputs, checkpoints, logs & media artifacts
+outputs*/
+dataset_temi/outputs*/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.log
+
+# OS / IDE files
+.DS_Store
+.vscode/
+.idea/
