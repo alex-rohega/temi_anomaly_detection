@@ -24,6 +24,22 @@ dataset_temi/outputs*/
 *.onnx
 *.log
 
+# LaTeX build artifacts & temporary figure extraction cache
+*.aux
+*.bbl
+*.blg
+*.out
+*.toc
+*.spl
+*.fff
+*.ttt
+*.end
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.cut
+manuscript/figures/docx_extracted/
+
 # OS / IDE files
 .DS_Store
 .vscode/

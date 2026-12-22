@@ -1,0 +1,89 @@
+% ==========================================================================
+% ACM Journal Template (acmart.cls, acmsmall)
+% Suitable for:
+%   - ACM Transactions on Cyber-Physical Systems (TCPS, Q1/Q2)
+%   - ACM Transactions on Intelligent Systems and Technology (TIST, Q1)
+%   - ACM Transactions on Multimedia Computing, Communications, and Applications (TOMM, Q1)
+% ==========================================================================
+\PassOptionsToPackage{expansion=false}{microtype}
+\documentclass[acmsmall,nonacm]{acmart}
+
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xurl}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\graphicspath{{../figures/}}
+\emergencystretch=1.5em
+\newenvironment{pubfig}{\begin{figure}[t]}{\end{figure}}
+\newenvironment{pubtab}{\begin{table}[t]}{\end{table}}
+
+\newcommand{\tauimg}{\tau_{\mathrm{img}}^*}
+\newcommand{\tauizif}{\tau_{\mathrm{izif}}^*}
+\newcommand{\taupx}{\tau_{\mathrm{px}}}
+\newcommand{\Simg}{S_{\mathrm{img}}}
+\newcommand{\Sizif}{S_{\mathrm{izif}}}
+
+\begin{document}
+
+\title[Unsupervised Visual Surface Anomaly Detection on Temi]{Unsupervised Visual Surface Anomaly Detection for Autonomous Mobile Floor Inspection: Patch-Level Reconstruction, Illumination Confounding Diagnostics, and Real-Time GPU Evaluation}
+
+\author{Alex Roberto Hern\'andez Garc\'ia}
+\affiliation{%
+  \institution{Universidad Tecnol\'ogica Centroamericana (UNITEC)}
+  \department{School of Engineering, Data Science and Artificial Intelligence Engineering}
+  \city{San Pedro Sula}
+  \state{Cort\'es}
+  \country{Honduras}}
+
+\author{Gadi Orellana}
+\affiliation{%
+  \institution{Universidad Tecnol\'ogica Centroamericana (UNITEC)}
+  \department{School of Engineering, Data Science and Artificial Intelligence Engineering}
+  \city{San Pedro Sula}
+  \state{Cort\'es}
+  \country{Honduras}}
+
+\begin{abstract}
+\input{../sections/abstract}
+\end{abstract}
+
+\begin{CCSXML}
+<ccs2012>
+   <concept>
+       <concept_id>10010147.10010178.10010224.10010245.10010250</concept_id>
+       <concept_desc>Computing methodologies~Object detection</concept_desc>
+       <concept_significance>500</concept_significance>
+   </concept>
+   <concept>
+       <concept_id>10010147.10010257.10010258.10010260</concept_id>
+       <concept_desc>Computing methodologies~Unsupervised learning</concept_desc>
+       <concept_significance>500</concept_significance>
+   </concept>
+   <concept>
+       <concept_id>10010520.10010553.10010554</concept_id>
+       <concept_desc>Computer systems organization~Robotics</concept_desc>
+       <concept_significance>300</concept_significance>
+   </concept>
+</ccs2012>
+\end{CCSXML}
+
+\ccsdesc[500]{Computing methodologies~Object detection}
+\ccsdesc[500]{Computing methodologies~Unsupervised learning}
+\ccsdesc[300]{Computer systems organization~Robotics}
+
+\keywords{Unsupervised anomaly detection, autonomous mobile robot inspection, convolutional autoencoder, f-AnoGAN, illumination confounding diagnostics, real-time GPU inference}
+
+\maketitle
+
+\input{../sections/body}
+
+\begin{acks}
+The authors thank the Artificial Intelligence Laboratory at Universidad Tecnol\'ogica Centroamericana (UNITEC), Campus San Pedro Sula, for providing access to the Temi Platform robot, laboratory corridor, and GPU workstation. All source code, audit artifacts (\path{verify_audit.py} and \path{statistical_diagnostics.py}), and the 5,049-frame dataset are publicly available at \url{https://github.com/alex-rohega/temi_anomaly_detection} and \url{https://huggingface.co/datasets/Alex-rohega/Temi-anomaly-detection}.
+\end{acks}
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{../references}
+
+\end{document}

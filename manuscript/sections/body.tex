@@ -1,0 +1,472 @@
+% ==========================================================================
+\section{Introduction}\label{sec:intro}
+% ==========================================================================
+
+Periodic surface inspection of indoor floors plays an essential role in preventive facility maintenance, workplace safety, and operational quality assurance across educational laboratories, hospitals, commercial concourses, and light-industrial corridors~\cite{bergmann2019mvtec,liu2024survey_mir}. In routine practice, surface monitoring relies either on manual visual patrols---which are labor-intensive, subjective, and lack standardized digital records---or on overhead closed-circuit surveillance cameras whose oblique viewing geometry, low ground-plane resolution, and furniture occlusions obscure fine-grained surface marks~\cite{tao2022survey_tim,baitieva2024vad}. Autonomous mobile service robots equipped with Simultaneous Localization and Mapping (SLAM) and commodity optical sensors offer a compelling alternative: they can revisit repeatable spatial waypoints at close floor-viewing proximity while logging synchronized pose and environmental telemetry.
+
+From a computer vision standpoint, supervised object detectors and semantic segmentation networks are poorly suited to general floor anomaly screening because real-world surface defects (dark scuff marks, adhesive residues, spills, cracks, or foreign debris) are infrequent, morphologically diverse, and impossible to enumerate exhaustively prior to deployment~\cite{bergmann2021mvtec_ijcv,cao2024survey_vad}. Consequently, \emph{unsupervised visual anomaly detection} (UAD)---where models are trained solely on defect-free (normal) imagery and flag anomalies via reconstruction residuals or feature-space deviations---has become the dominant paradigm for automated visual inspection~\cite{schlegl2019fanogan,roth2022patchcore,batzner2024efficientad}.
+
+Despite rapid methodological progress, recent critical analyses emphasize a substantial gap between static studio benchmarks and field deployment~\cite{baitieva2025beyond,wang2024realiad}. Standard benchmarks such as MVTec AD~\cite{bergmann2019mvtec} and VisA~\cite{zou2022visa} capture objects under controlled, uniform studio lighting with fixed camera mounts. By contrast, imagery acquired from a mobile robot patrolling a real tiled laboratory corridor introduces severe nuisance variations: regular dark ceramic tile joints, sharp specular reflections from overhead fluorescent luminaires, wall-baseboard boundaries entering the field of view, minor SLAM stopping-pose jitter, and wide ambient illuminance fluctuations under automatic exposure and auto white balance (AE/AWB). Furthermore, consecutive burst captures taken at a stationary waypoint exhibit high temporal redundancy; naive random frame splitting leaks near-duplicate frames across training, validation, and test partitions, inflating reported metrics~\cite{baitieva2025beyond}.
+
+To bridge this gap with full experimental transparency, this work presents an end-to-end, cryptographically audited unsupervised visual floor inspection pipeline integrated onto a commercial Temi mobile robot paired with a Samsung Galaxy Tab A9+ tablet. Rather than treating a studio dataset as a proxy, we evaluate two canonical reconstruction-based generative paradigms---a deterministic Convolutional Autoencoder (Conv-AE) with structural similarity plus L1 loss ($\mathrm{SSIM}+\mathrm{L1}$)~\cite{bergmann2019ssim,zhao2017loss} and a two-stage adversarial f-AnoGAN architecture (WGAN-GP plus fast \textit{izif} encoder)~\cite{schlegl2019fanogan,gulrajani2017wgangp}---under identical 60-patch full-HD ($1920\times 1080$) preprocessing, normal-only weight optimization, frozen validation thresholds, and reproducible GPU latency profiling. Our primary contributions are fourfold:
+\begin{enumerate}
+    \item \textbf{Audited Mobile-Robot Floor Inspection Dataset and Burst-Aware Protocol:} We construct and publicly release a 5,049-frame ($1920\times 1080$) robotic floor inspection dataset with synchronized \path{TEMI_SLAM} poses, ambient lux telemetry, and SHA-256 digests, reduced via strict \path{STATIC_STABILIZED} filtering and 2,000~ms burst deduplication to 1,678 unique frames with zero burst or SHA-256 overlap across splits.
+    \item \textbf{Statistically Rigorous Comparative Evaluation:} Using a fixed validation-calibrated pre-stitch patch $p_{99}$ scoring rule on 624 held-out test frames, we establish via nonparametric DeLong~\cite{delong1988comparing,sun2014fastdelong} and exact McNemar~\cite{mcnemar1947note} tests, 10,000-resample stratified bootstrap 95\% confidence intervals, and Matthews Correlation Coefficient (MCC)~\cite{chicco2020mcc} that Conv-AE significantly outperforms both f-AnoGAN ($p_{99}$) and f-AnoGAN (\textit{izif}), while achieving faster GPU 60-patch batch inference (44.01 vs.\ 46.13~ms on an RTX 3060).
+    \item \textbf{Quantitative Illumination Confounding and 1-to-1 Lux-Matched Diagnostics:} Addressing a critical validity threat common in multi-day robotic captures (109 vs.\ 130~lux test medians), we analyze within-class illuminance correlations and conduct 1-to-1 nearest-neighbor lux-matched testing ($\pm 2$~lux and $\pm 5$~lux calipers), proving that ambient illuminance negatively correlates with reconstruction residual and does not inflate Conv-AE's discriminative performance (lux-matched AUROC = 0.9997 vs.\ lux-only AUROC = 0.5038).
+    \item \textbf{Spatial Error Forensics and Open Verification Artifacts:} We provide per-waypoint ($\mathrm{wp1}$--$\mathrm{wp6}$) diagnostics and qualitative TP/FP/FN failure analyses isolating tile-joint blurring, specular glare, and baseboard artifacts, alongside standalone verification scripts (\path{verify_audit.py} and \path{statistical_diagnostics.py}) that deterministically reproduce every metric and table in this paper.
+\end{enumerate}
+
+The remainder of this paper is organized as follows. Section~\ref{sec:related} reviews recent advances in visual anomaly detection benchmarks, generative and discriminative architectures, and robotic inspection challenges. Section~\ref{sec:methods} details the Temi robotic platform, burst-aware curation, 60-patch decomposition, model architectures, scoring rules, and statistical testing protocols. Section~\ref{sec:results} presents the held-out quantitative results, statistical significance tests, illumination confounding diagnostics, spatial error forensics, qualitative galleries, and GPU latency benchmarks. Section~\ref{sec:discussion} discusses mechanistic insights, residual threats to validity, and future research directions, followed by conclusions in Section~\ref{sec:conclusions}.
+
+% ==========================================================================
+\section{Related Work}\label{sec:related}
+% ==========================================================================
+
+Visual anomaly detection for surface inspection has evolved rapidly across four interconnected fronts: benchmark design and evaluation metrics, generative/reconstruction models, discriminative feature-embedding and foundation models, and embodied mobile-robot inspection.
+
+\subsection{Benchmarks and Evaluation Protocols}\label{sec:related_bench}
+
+Bergmann et al.~\cite{bergmann2019mvtec,bergmann2021mvtec_ijcv} catalyzed modern industrial UAD by introducing MVTec AD (5,354 high-resolution images across 15 object and texture categories), formalizing normal-only training with pixel-accurate anomaly masks. Subsequent datasets expanded task realism and structural complexity: MVTec LOCO AD~\cite{bergmann2022loco} introduced logical and global-structural constraints across 3,644 images; VisA~\cite{zou2022visa} contributed 10,821 images spanning 12 multi-instance industrial categories; Real-IAD~\cite{wang2024realiad} scaled real production-line multi-view inspection to 150,000 images across 30 objects; and Baitieva et al.~\cite{baitieva2024vad} released the 5,000-image Valeo Anomaly Dataset (VAD) alongside SegAD, a supervised Boosted Random Forest meta-classifier over local anomaly map statistics.
+
+Simultaneously, researchers have scrutinized evaluation practices. Saito and Rehmsmeier~\cite{saito2015pr} and Zavrtanik et al.~\cite{zavrtanik2021draem} demonstrated that severe class imbalance and small defect areas dilute the false positive rate, rendering ROC-AUC optimistic relative to Precision--Recall metrics (AUPRC/AP). Similarly, Chicco and Jurman~\cite{chicco2020mcc} established that the Matthews Correlation Coefficient (MCC) provides a more informative threshold-dependent summary than F1-score or accuracy under skewed class prevalence, while Bertoldo et al.~\cite{bertoldo2024aupimo} introduced AUPIMO to penalize high false-alarm regimes on normal images. Most recently, Baitieva et al.~\cite{baitieva2025beyond} highlighted that academic studio benchmarks rarely reflect real deployment nuisances---such as camera drift, ambient lighting changes, and temporal burst correlation---calling for stricter anti-leakage splits and operational diagnostics.
+
+\subsection{Reconstruction- and Generative-Based Anomaly Detection}\label{sec:related_gen}
+
+Reconstruction-based UAD trains an encoder--decoder network exclusively on defect-free samples so that out-of-distribution defects fail to reconstruct faithfully, yielding localized residuals~\cite{tao2022survey_tim,liu2024survey_mir}. Bergmann et al.~\cite{bergmann2019ssim} showed that replacing pixelwise $\mathrm{L2}$ error with a differentiable Structural Similarity (SSIM) objective~\cite{wang2004ssim} substantially improves defect segmentation by capturing local luminance, contrast, and structural coherence; Zhao et al.~\cite{zhao2017loss} further demonstrated that combining $\mathrm{SSIM}$ with $\mathrm{L1}$ loss preserves both sharp edges and radiometric fidelity. To eliminate checkerboard artifacts caused by transposed convolutions, Odena et al.~\cite{odena2016deconv} recommended nearest-neighbor upsampling followed by standard convolutions---an architectural choice adopted in our Conv-AE decoder.
+
+Adversarial generative models aim to sharpen reconstructions by enforcing distributional realism. Schlegl et al.~\cite{schlegl2017anogan} pioneered AnoGAN, but its iterative test-time latent optimization precluded real-time inspection. Ak\c{c}ay et al.~\cite{akcay2019ganomaly} introduced single-pass encoder--decoder--encoder inference in GANomaly, while Schlegl et al.~\cite{schlegl2019fanogan} proposed f-AnoGAN, decoupling two-stage training into a Wasserstein GAN with gradient penalty (WGAN-GP)~\cite{gulrajani2017wgangp} followed by a frozen-generator fast encoder minimizing the joint image-and-feature (\textit{izif}) discrepancy. More recent reconstruction hybrids integrate synthetic anomaly supervision or modern backbones: DR{\AE}M~\cite{zavrtanik2021draem} pairs a reconstructive autoencoder with a discriminative segmentation head trained on Perlin-noise pseudo-anomalies; UniAD~\cite{you2022uniad} employs layer-wise query transformers for unified multi-class reconstruction; and DiffusionAD~\cite{zhang2025diffusionad} achieves norm-guided one-step denoising diffusion for high-fidelity reconstruction.
+
+\subsection{Feature-Embedding, Distillation, Flow, and Foundation-Model Methods}\label{sec:related_disc}
+
+In parallel, discriminative methods operating on pretrained representations have achieved state-of-the-art accuracy on studio benchmarks~\cite{liu2024survey_mir,cao2024survey_vad}. Early one-class formulations such as Deep SVDD~\cite{ruff2018deepsvdd} and self-supervised CutPaste~\cite{li2021cutpaste} gave way to pretrained patch-feature modeling: PaDiM~\cite{defard2021padim} fits multivariate Gaussians per spatial patch using Mahalanobis distance, whereas PatchCore~\cite{roth2022patchcore} maintains a coreset-subsampled memory bank of locally aware ImageNet patch descriptors for near-total recall. Normalizing-flow approaches---including CFLOW-AD~\cite{gudovskiy2022cflow} and FastFlow~\cite{yu2021fastflow}---map pretrained features to tractable Gaussian densities for real-time localization. Knowledge distillation frameworks such as Uninformed Students~\cite{bergmann2020uninformed}, Reverse Distillation (RD4AD)~\cite{deng2022rd4ad}, DeSTSeg~\cite{zhang2023destseg}, and SimpleNet~\cite{liu2023simplenet} detect anomalies from teacher--student feature divergence, culminating in EfficientAD~\cite{batzner2024efficientad}, which combines a lightweight Patch Description Network (PDN) with a global autoencoder for millisecond-level GPU latency. Recent vision-language and foundation-model methods---including WinCLIP~\cite{jeong2023winclip}, AnomalyCLIP~\cite{zhou2024anomalyclip}, and Dinomaly~\cite{guo2025dinomaly}---enable zero-shot or multi-class UAD via frozen vision transformers, unified in open benchmarking suites such as Anomalib~\cite{akcay2022anomalib}.
+
+\subsection{Mobile-Robot Surface Inspection and Positioning}\label{sec:related_robot}
+
+Transferring UAD from fixed overhead inspection benches to autonomous mobile robots introduces coupled perceptual and systems challenges: vibration during deceleration, variable floor-to-camera geometry, reflective ceramic or polished surfaces generating intense specular highlights, and uncontrolled ambient lighting along indoor corridors. Table~\ref{tab:related_positioning} positions our Temi-based floor inspection benchmark relative to representative studio benchmarks and UAD paradigms. While pretrained feature-bank and distillation models define the current accuracy frontier on studio datasets, lightweight from-scratch reconstruction models (Conv-AE and f-AnoGAN) remain critical baselines for resource-bounded domain-specific deployment because they require zero external pretraining datasets, provide directly interpretable pixelwise reconstruction residuals, and operate natively on overlapping high-resolution patches. Establishing a rigorously audited baseline and confounding-diagnostic methodology on real Temi captures provides the empirical foundation required before deploying heavier memory-bank or foundation-model pipelines on mobile platforms.
+
+\begin{pubtab}
+\centering
+\caption{Positioning of the present study relative to representative visual anomaly detection benchmarks and paradigms.}
+\label{tab:related_positioning}
+\resizebox{\textwidth}{!}{%
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{} >{\raggedright\arraybackslash}p{2.7cm} >{\raggedright\arraybackslash}p{2.4cm} >{\raggedright\arraybackslash}p{2.4cm} >{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}p{4.3cm} @{}}
+\toprule
+\textbf{Study / Dataset} & \textbf{Capture Setup} & \textbf{Resolution / Scale} & \textbf{Metadata \& Anti-Leakage} & \textbf{Primary Focus} \\
+\midrule
+MVTec AD~\cite{bergmann2019mvtec,bergmann2021mvtec_ijcv} & Static studio camera, uniform lighting & 700--1024~px; 5,354 imgs (15 cats) & None (fixed bench) & Studio industrial textures \& objects; pixel masks \\
+VisA~\cite{zou2022visa} & Static bench, fixed optics & $\sim$1.5K~px; 10,821 imgs (12 cats) & None (fixed bench) & Multi-instance PCB/industrial defect segmentation \\
+Real-IAD~\cite{wang2024realiad} & Fixed multi-view production rig & Multi-view; 150K imgs (30 cats) & Viewpoint index & Large-scale multi-view industrial inspection \\
+VAD~\cite{baitieva2024vad} & Industrial assembly line & 5,000 imgs (20+ defect types) & Class/subclass tags & Supervised meta-classification (SegAD) \\
+\textbf{Ours (Temi Floor AD)} & \textbf{Autonomous Temi robot + Tab A9+} & \textbf{1920$\times$1080; 5,049 raw / 1,678 unique} & \textbf{SLAM pose, lux, AE/AWB, SHA-256, 2~s burst split} & \textbf{Real indoor tiled floor; Conv-AE vs.\ f-AnoGAN; lux confounding \& GPU timing} \\
+\bottomrule
+\end{tabular}%
+}
+\end{pubtab}
+
+% ==========================================================================
+\section{Materials and Methods}\label{sec:methods}
+% ==========================================================================
+
+\subsection{Robotic Acquisition Platform and Corridor Protocol}\label{sec:platform}
+
+Data acquisition was conducted along an indoor flat-floor corridor in the Artificial Intelligence Laboratory at Universidad Tecnol\'ogica Centroamericana (UNITEC), Campus San Pedro Sula, Honduras. The floor consists of light-colored ceramic tiles separated by dark structural grout joints, bordered along the upper field of view by wall baseboards and illuminated by overhead ceiling luminaires that cast localized specular reflections onto the tile glaze.
+
+We integrated a commercial \textbf{Temi Platform} autonomous mobile service robot---relying on its onboard LiDAR/RGB-D SLAM navigation stack (\path{TEMI_SLAM})---with a rigidly mounted \textbf{Samsung Galaxy Tab A9+} tablet running a custom Android capture application (\path{temiinspector}). Six fixed inspection waypoints ($\mathrm{wp1}$--$\mathrm{wp6}$) were mapped sequentially along an approximately $5.7$~m longitudinal corridor trajectory with mean SLAM coordinates: $\mathrm{wp1}\,(0.198, 0.140)$~m, $\mathrm{wp2}\,(0.147, 1.245)$~m, $\mathrm{wp3}\,(0.091, 1.957)$~m, $\mathrm{wp4}\,(-0.063, 2.935)$~m, $\mathrm{wp5}\,(-0.194, 3.893)$~m, and $\mathrm{wp6}\,(0.016, 5.855)$~m. Upon arriving at each waypoint, the robot operated in static autonomous mode (\path{STATIC_SLAM_AUTO}) and captured bursts of native $1920\times 1080$ RGB JPEG frames ($\approx 0.4$~s inter-frame interval) while logging structured metadata per frame in \path{metadata.csv}: \path{frame_id}, wall-clock and monotonic timestamps (\path{t_cap_ms}, \path{t_cap_mono_ns}), \path{waypoint}, SLAM pose $(x_r, y_r, \theta_r)$, IMU yaw, navigation state (\path{nav_status}), ambient illuminance (\path{lux}, range 47.0--161.0~lux), camera exposure/white-balance lock flag (\path{ae_awb_locked = false}), and cryptographic SHA-256 digest. Fig.~\ref{fig:pipeline} illustrates the complete five-stage experimental workflow.
+
+\begin{pubfig}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.55cm,
+    stage/.style={rectangle, rounded corners=3pt, draw=blue!55!black, fill=blue!4, thick, text width=2.95cm, align=center, minimum height=2.65cm, inner sep=5pt, font=\footnotesize},
+    hdr/.style={rectangle, rounded corners=2pt, fill=blue!60!black, text=white, font=\footnotesize\bfseries, minimum width=3.15cm, minimum height=0.55cm, align=center, inner sep=3pt},
+    arr/.style={-{Stealth[length=2.6mm]}, very thick, draw=blue!55!black}
+]
+  \node[stage] (s1) {\textbf{Temi + Tab A9+}\\1920$\times$1080 RGB\\6 SLAM waypoints\\(\texttt{wp1}--\texttt{wp6})\\pose + lux + SHA-256};
+  \node[hdr, anchor=south] at (s1.north) {1. Robotic Capture};
+
+  \node[stage, right=of s1] (s2) {\textbf{Anti-Leakage Split}\\\texttt{STATIC\_STABILIZED}\\2,000~ms burst dedup\\5,049 $\to$ 1,678 unique\\0 shared SHA-256};
+  \node[hdr, anchor=south] at (s2.north) {2. Curation};
+
+  \node[stage, right=of s2] (s3) {\textbf{60-Patch Grid}\\$256\times 256$ px patches\\20\% nom.\ overlap\\6$\times$10 edge-snapped\\41,880 train patches};
+  \node[hdr, anchor=south] at (s3.north) {3. Patch Tiling};
+
+  \node[stage, right=of s3] (s4) {\textbf{Normal-Only Train}\\Conv-AE (SSIM+L1)\\vs.\ f-AnoGAN (\textit{izif})\\Val selection \& frozen\\$\tau_{\mathrm{img}}^*$, $\tau_{\mathrm{izif}}^*$, $\tau_{\mathrm{px}}$};
+  \node[hdr, anchor=south] at (s4.north) {4. Modeling};
+
+  \node[stage, right=of s4] (s5) {\textbf{Held-Out Audit}\\$N=624$ test frames\\DeLong \& McNemar\\1:1 lux matching\\RTX 3060 timing};
+  \node[hdr, anchor=south] at (s5.north) {5. Verification};
+
+  \draw[arr] (s1.east) -- (s2.west);
+  \draw[arr] (s2.east) -- (s3.west);
+  \draw[arr] (s3.east) -- (s4.west);
+  \draw[arr] (s4.east) -- (s5.west);
+\end{tikzpicture}%
+}
+\caption{End-to-end five-stage unsupervised visual surface anomaly detection pipeline integrated on the Temi Platform and Samsung Galaxy Tab A9+, from autonomous SLAM waypoint acquisition to cryptographically verified held-out statistical and GPU evaluation.}
+\label{fig:pipeline}
+\end{pubfig}
+
+\subsection{Dataset Curation, Burst-Aware Splitting, and Auditability}\label{sec:curation}
+
+Two defect-free sessions (\texttt{FirstSession} and \texttt{FirstSession2}) were recorded on November 25, 2026 (15:09--18:33), yielding 2,991 raw images of clean floor surfaces (including tile joints, subtle shadows, and luminaire reflections). One anomalous session (\texttt{anomalous}, mounting ID \texttt{mount\_01\_dark\_tape}) was recorded on November 27, 2026 (16:17--18:50), yielding 2,058 raw images containing localized dark adhesive marks and tape strips applied across $\mathrm{wp1}$--$\mathrm{wp6}$. All 5,049 raw frames were ingested through a deterministic curation pipeline (\texttt{merge\_datasets.py} and \texttt{split\_dataset.py}):
+\begin{enumerate}
+    \item \textbf{Burst-Aware Chronological Partitioning:} Captures within each session and waypoint were grouped into contiguous temporal bursts using a window of $\Delta t_{\mathrm{burst}} = 2{,}000$~ms. Entire bursts were then partitioned chronologically---70\% training, 15\% validation, and 15\% test for each normal session; 0\% training, 30\% validation, and 70\% test for the anomalous session---strictly preventing adjacent burst frames from spanning splits.
+    \item \textbf{Stabilization Filtering and Burst Deduplication:} Frames acquired during robot deceleration or transit (\texttt{STATIC\_SETTLING} or \texttt{MOVING}; 299 frames) were discarded, retaining only \texttt{STATIC\_STABILIZED} captures. Within each burst, only the final stabilized frame was kept (removing 3,072 redundant burst shots), yielding exactly \textbf{1,678 unique frames} (33.23\% retention rate) evenly balanced across all six waypoints (115--117 normal training frames, 24--26 normal and 34--35 anomalous validation frames, and 24--26 normal and 78--80 anomalous test frames per waypoint).
+    \item \textbf{Cryptographic Non-Overlap Verification:} Every retained frame is indexed in \path{audit_artifacts/frame_registry.csv} with its SHA-256 hash; automated verification (\path{verify_audit.py}) confirms zero shared bursts and zero overlapping SHA-256 digests across any pair of partitions.
+\end{enumerate}
+
+Table~\ref{tab:dataset} summarizes the resulting dataset partition and session-by-illuminance breakdown. Class labels were assigned at the session/folder level ($0=\text{normal}$, $1=\text{anomalous}$) without manual per-pixel ground-truth masks (\path{has_pixel_masks = false}); because minor SLAM stopping variations can occasionally shift a small mark toward the frame edge or a dark grout joint (e.g., \path{frame_0984_wp4}), label noise at the frame level is explicitly audited in Section~\ref{sec:qualitative}. Crucially, because normal and anomalous sessions were captured on separate days with different median test illuminance (109.0 vs.\ 130.0~lux), we treat session/illuminance confounding as an explicit validity hypothesis tested rigorously in Section~\ref{sec:lux_diag}.
+
+\begin{pubtab}
+\centering
+\caption{Verified chronological burst-aware partition and session cross-tabulation of the Temi floor dataset ($1920\times 1080$ RGB, \texttt{STATIC\_STABILIZED}, \texttt{STATIC\_SLAM\_AUTO}).}
+\label{tab:dataset}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llrrrrrc@{}}
+\toprule
+\textbf{Partition} & \textbf{Source Session (Date, 2026)} & \textbf{Raw} & \textbf{State Drop} & \textbf{Burst Drop} & \textbf{Valid} & \textbf{WP Range} & \textbf{Lux [Min / Med / Max]} \\
+\midrule
+\texttt{train/normal}   & FirstSession (Nov 25)      & 891   & \multirow{2}{*}{119} & \multirow{2}{*}{1,277} & 297 & \multirow{2}{*}{115--117} & \multirow{2}{*}{68.0 / 114.0 / 149.0} \\
+                        & FirstSession2 (Nov 25)     & 1,203 &                      &                        & 401 &                           & \\
+\addlinespace[2pt]
+\texttt{val/normal}     & FirstSession + 2 (Nov 25)  & 450   & 30  & 270   & 150 & 24--26  & 68.0 / 111.0 / 143.0 \\
+\texttt{val/anomalous}  & anomalous (Nov 27)         & 618   & 37  & 375   & 206 & 34--35  & 68.0 / 126.5 / 158.0 \\
+\addlinespace[2pt]
+\texttt{test/normal}    & FirstSession + 2 (Nov 25)  & 447   & 31  & 267   & 149 & 24--26  & 47.0 / 109.0 / 142.0 \\
+\texttt{test/anomalous} & anomalous (Nov 27)         & 1,440 & 82  & 883   & 475 & 78--80  & 49.0 / 130.0 / 161.0 \\
+\midrule
+\textbf{Total}          & \textbf{3 sessions (2 days)} & \textbf{5,049} & \textbf{299} & \textbf{3,072} & \textbf{1,678} & \textbf{6 WPs} & \textbf{47.0 / --- / 161.0} \\
+\bottomrule
+\end{tabular}%
+}
+\end{pubtab}
+
+\subsection{Overlapping 60-Patch Spatial Decomposition}\label{sec:patches}
+
+Downsampling $1920\times 1080$ inspection frames directly to $256\times 256$ obliterates thin surface marks occupying only a few dozen pixels. We therefore tile each RGB frame (normalized to $[-1, 1]$) from origin $(y=0, x=0)$ into $P\times P = 256\times 256$ patches with nominal $20\%$ overlap (stride $s = \mathrm{round}(256 \times 0.80) = 205$~px) while snapping the final row and column directly to the frame boundary ($H - P = 824$, $W - P = 1664$) to guarantee 100\% spatial coverage without padding artifacts. This produces exactly 6 vertical coordinates $y_s = [0, 205, 410, 615, 820, 824]$ (final step 4~px; bottom-edge overlap 98.44\%) and 10 horizontal coordinates $x_s = [0, 205, 410, 615, 820, 1025, 1230, 1435, 1640, 1664]$ (final step 24~px; right-edge overlap 90.63\%), totaling $M = 6 \times 10 = 60$ patches per frame and $698 \times 60 = 41{,}880$ normal training patches.
+
+\subsection{Unsupervised Generative Architectures and Training Objectives}\label{sec:models}
+
+Both architectures were implemented modularly in PyTorch~\cite{paszke2019pytorch} (\path{models.py}, \path{losses.py}) and trained exclusively on normal patches from \path{train/normal} using identical patch sampling: each epoch draws 10,000 patches without replacement via \texttt{RandomSampler} and loads mini-batches of size 32 with \texttt{drop\_last=True}, discarding the final 16 patches so both models process exactly 9,984 patches (312 full mini-batches) per epoch with fixed deterministic seed 42.
+
+\paragraph{Level A: Convolutional Autoencoder (Conv-AE).}
+\texttt{ConvAutoencoder} maps each input patch $\mathbf{x} \in [-1, 1]^{3\times 256\times 256}$ through five strided convolutional layers ($4\times 4$ kernels, stride 2, channels $3\to 32\to 64\to 128\to 256\to 512$, each followed by BatchNorm2d and LeakyReLU with slope 0.2) down to an $8\times 8\times 512$ tensor, linearly projected into a compact latent bottleneck $\mathbf{z} = E(\mathbf{x}) \in \mathbb{R}^{256}$. The symmetric decoder maps $\mathbf{z}$ back to $8\times 8\times 512$ and applies five nearest-neighbor $2\times$ \texttt{Upsample} + $3\times 3$ convolution blocks (preventing checkerboard artifacts~\cite{odena2016deconv}) ending in a $\tanh$ activation producing $\hat{\mathbf{x}} = D(\mathbf{z})$. Exact parameter analysis yields 21,167,587 parameters (21.17M: 2.79M encoder, 16.81M dense bottleneck, 1.57M decoder). Rescaling $\mathbf{x}_{01} = (\mathbf{x}+1)/2$ and $\hat{\mathbf{x}}_{01} = (\hat{\mathbf{x}}+1)/2$ to $[0,1]$, Conv-AE minimizes a balanced structural-and-radiometric loss~\cite{wang2004ssim,zhao2017loss,bergmann2019ssim}:
+\begin{equation}\label{eq:convae_loss}
+\begin{aligned}
+\mathcal{L}_{\mathrm{Conv\text{-}AE}}(\mathbf{x}, \hat{\mathbf{x}})
+&= \alpha \bigl(1 - \mathrm{SSIM}(\mathbf{x}_{01}, \hat{\mathbf{x}}_{01})\bigr) \\
+&\quad + (1 - \alpha)\,\|\mathbf{x}_{01} - \hat{\mathbf{x}}_{01}\|_1, \quad \alpha = 0.5,
+\end{aligned}
+\end{equation}
+using an $11\times 11$ Gaussian SSIM window ($\sigma=1.5$, $c_1=0.01^2$, $c_2=0.03^2$) optimized with Adam~\cite{kingma2015adam} ($\mathrm{lr}=1\times 10^{-4}$, max 100 epochs, early stopping patience 15 evaluated every 5 epochs).
+
+\paragraph{Level B: Fast Anomaly GAN (f-AnoGAN).}
+Following Schlegl et al.~\cite{schlegl2019fanogan}, \texttt{FAnoGAN} consists of three networks trained sequentially on normal patches:
+\begin{itemize}
+    \item \textbf{Stage 1 (WGAN-GP):} A 6-stage Generator $G(\mathbf{z})$ ($z_{\dim}=128 \to 4\times 4\times 512 \to 256\times 256\times 3$ via nearest-neighbor \texttt{Upsample} + $3\times 3$ Conv + BatchNorm + ReLU; 4.99M parameters) and a 6-stage Critic $D_{\mathrm{wgan}}(\mathbf{x})$ ($256\to 4\times 4\times 512 \to 1$ using affine \texttt{InstanceNorm2d} instead of BatchNorm to preserve the 1-Lipschitz constraint~\cite{gulrajani2017wgangp}; 6.99M parameters) are trained for 100 epochs (Adam, $\mathrm{lr}=2\times 10^{-4}$, $n_{\mathrm{critic}}=5$, $\lambda_{\mathrm{gp}}=10.0$; 62 generator updates/epoch):
+    \begin{equation}\label{eq:wgangp}
+    \begin{aligned}
+    \mathcal{L}_D &= \mathbb{E}_{\tilde{\mathbf{x}}\sim \mathbb{P}_g}[D_{\mathrm{wgan}}(\tilde{\mathbf{x}})] - \mathbb{E}_{\mathbf{x}\sim \mathbb{P}_r}[D_{\mathrm{wgan}}(\mathbf{x})] \\
+    &\quad + \lambda_{\mathrm{gp}}\,\mathbb{E}_{\hat{\mathbf{x}}}\!\left[\bigl(\|\nabla_{\hat{\mathbf{x}}} D_{\mathrm{wgan}}(\hat{\mathbf{x}})\|_2 - 1\bigr)^2\right].
+    \end{aligned}
+    \end{equation}
+    \item \textbf{Stage 2 (Fast Encoder \textit{izif}):} With $G$ and $D_{\mathrm{wgan}}$ frozen, a 6-stage \texttt{FastEncoder} $E_z(\mathbf{x})$ ($256\to 4\times 4\times 512 \to \mathbb{R}^{128}$, linear output matching the $\mathcal{N}(\mathbf{0}, \mathbf{I})$ prior; 8.03M parameters) is trained for up to 50 epochs (early stopping patience 10) minimizing the \textit{izif} objective:
+    \begin{equation}\label{eq:izif}
+    \begin{aligned}
+    \mathcal{L}_{\mathrm{izif}}(\mathbf{x}) &= \frac{1}{N_{\mathrm{px}}}\|\mathbf{x} - G(E_z(\mathbf{x}))\|_2^2 \\
+    &\quad + \frac{\kappa}{N_f}\|f(\mathbf{x}) - f(G(E_z(\mathbf{x})))\|_2^2, \quad \kappa = 1.0,
+    \end{aligned}
+    \end{equation}
+    where $f(\cdot) \in \mathbb{R}^{8192}$ denotes the flattened penultimate feature map of $D_{\mathrm{wgan}}$. Total training footprint is 20.02M parameters; reconstruction-only inference ($E_z + G$) uses 13.03M parameters.
+\end{itemize}
+Table~\ref{tab:arch} consolidates the architectural and training specifications of both models.
+
+\begin{pubtab}
+\centering
+\caption{Architectural specifications, parameter counts, and training protocol in PyTorch (seed 42; 9,984 effective normal patches/epoch via 312 batches of 32).}
+\label{tab:arch}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Specification} & \textbf{Level A: Conv-AE} & \textbf{Level B: f-AnoGAN} \\
+\midrule
+Spatial depth & 5 conv + 5 Upsample+Conv ($256 \leftrightarrow 8$) & 6 stages ($256 \leftrightarrow 4$) in $G$, $D_{\mathrm{wgan}}$, $E_z$ \\
+Normalization & BatchNorm2d (Enc/Dec) & BatchNorm ($G$, $E_z$), InstanceNorm2d ($D_{\mathrm{wgan}}$) \\
+Latent dim ($z_{\dim}$) & 256 & 128 \\
+Parameters (Train / Infer) & 21.17M / 21.17M & 20.02M ($G\!+\!D\!+\!E_z$) / 13.03M ($E_z\!+\!G$) \\
+Loss function & $0.5(1-\mathrm{SSIM}) + 0.5\,\mathrm{L1}$ & Stage 1: WGAN-GP ($\lambda_{\mathrm{gp}}\!=\!10$); Stage 2: \textit{izif} ($\kappa\!=\!1$) \\
+Optimizer \& LR & Adam, $\mathrm{lr}=1\times 10^{-4}$ & Adam, $\mathrm{lr}=2\times 10^{-4}$ ($n_{\mathrm{critic}}=5$) \\
+Epochs (Max / Stop / Best) & 100 / 50 / \textbf{35} (patience 15) & 100 WGAN + 50 \textit{izif} / 35 / \textbf{25} (patience 10) \\
+Val normal residual mean & \textbf{0.01820} & 0.03319 (+82.4\% higher) \\
+Frozen thresholds ($\tauimg$, $\taupx$) & $\tauimg=0.2310$, $\taupx=0.1641$ & $\tauimg=0.4590$, $\tauizif=0.4120$, $\taupx=0.3489$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{pubtab}
+
+\subsection{Anomaly Scoring, Threshold Freezing, and Auxiliary Morphological Filtering}\label{sec:scoring}
+
+For each patch $m \in \{1,\dots,60\}$ of a test frame, the pixelwise RGB residual map is computed in $[0,1]$ as
+\begin{equation}\label{eq:residual}
+R_m(u,v) = \frac{1}{3}\sum_{c=1}^{3} \left|x_{01,c}^{(m)}(u,v) - \hat{x}_{01,c}^{(m)}(u,v)\right|.
+\end{equation}
+To prevent small localized defects from being diluted across $2.07\times 10^6$ frame pixels or smoothed by overlap averaging, the image-level anomaly score $\Simg$ is defined as the maximum 99th percentile ($p_{99}$) evaluated on each individual $256\times 256$ patch residual \emph{prior to stitching} (\path{infer_full_frame} in \path{metrics.py}):
+\begin{equation}\label{eq:simg}
+\Simg = \max_{m \in \{1,\dots,60\}} \mathrm{Percentile}_{99.0}\bigl(R_m\bigr).
+\end{equation}
+For f-AnoGAN, we additionally evaluate the maximum per-patch \textit{izif} scalar score $\Sizif = \max_m \mathcal{L}_{\mathrm{izif}}(\mathbf{x}^{(m)})$. Separately, overlapping patch reconstructions and residual maps are averaged across the $1920\times 1080$ canvas to produce the stitched residual visualization $R(u,v)$.
+
+Checkpoint selection is performed every 5 epochs on the mixed validation set (150 normal, 206 anomalous) via lexicographic ordering of validation AUROC, validation AUPRC, and negative mean normal residual (tolerance $10^{-4}$). Validation labels are never used for gradient updates; they serve exclusively to select the best checkpoint and calibrate the F1-maximizing image decision thresholds $\tauimg$ (and $\tauizif$). An auxiliary pixel threshold $\taupx$ is calibrated solely on normal validation residuals at the 99.9th percentile via a 4,096-bin streaming histogram (\texttt{StreamingPixelHistogram}), followed by 8-connected component filtering in OpenCV~\cite{bradski2000opencv} retaining regions with area $\ge 25$~px to suppress single-pixel noise. All model weights and thresholds are strictly frozen prior to any inference on \path{test/}.
+
+\subsection{Statistical Evaluation, Confounding Diagnostics, and GPU Microbenchmarking}\label{sec:stats_protocol}
+
+All experiments were executed on a Linux \texttt{x86\_64} workstation (16-thread CPU, 32~GiB RAM, NVIDIA GeForce RTX 3060 with 12~GB VRAM, Python 3.12.3, PyTorch CUDA). Beyond standard threshold-free (AUROC~\cite{fawcett2006roc}, AUPRC~\cite{saito2015pr}) and threshold-dependent metrics (F1, Precision, Recall, Specificity, Accuracy, Balanced Accuracy, and MCC~\cite{chicco2020mcc}), we introduce four rigorous statistical and diagnostic protocols (\path{audit_artifacts/statistical_diagnostics.py}):
+\begin{enumerate}
+    \item \textbf{Stratified Bootstrap Confidence Intervals:} 95\% percentile CIs computed via $B=10{,}000$ class-stratified bootstrap resamples for every metric.
+    \item \textbf{Formal Pairwise Hypothesis Tests:} Two-sided nonparametric \textbf{DeLong's test}~\cite{delong1988comparing,sun2014fastdelong} comparing correlated AUROCs on the exact same $N=624$ test frames, paired with \textbf{exact two-sided McNemar's test}~\cite{mcnemar1947note} (and continuity-corrected $\chi^2_{\mathrm{cc}}$) comparing discordant classification errors at frozen validation thresholds.
+    \item \textbf{Illumination Confounding Diagnostics:} To directly test whether the Nov 25 vs.\ Nov 27 illuminance difference (109 vs.\ 130~lux) inflates anomaly detection, we compute (a) a lux-only baseline AUROC, (b) within-class Spearman ($\rho$) and Pearson ($r$) correlations between \texttt{lux} and both anomaly scores and filtered mask pixel counts, (c) strict \textbf{1-to-1 nearest-neighbor lux matching without replacement} using tight calipers of $\pm 2$~lux ($N=246$) and $\pm 5$~lux ($N=294$) where normal and anomalous lux distributions become statistically indistinguishable (Mann--Whitney $U$ test), and (d) cross-session stability between the two normal sessions (\texttt{FirstSession} vs.\ \texttt{FirstSession2}).
+    \item \textbf{GPU Microbenchmarking:} The benchmark routine (\path{benchmark_gpu_latency}) times the forward reconstruction and residual pass (\path{reconstruct_and_residual}) on synthetic VRAM-resident tensors (50 warm-up + 200 timed iterations with CUDA stream synchronization) for single patches ($B=1$) and full-frame batches ($B=60$). We explicitly bound this microbenchmark to pure GPU forward-pass and residual computation, excluding JPEG decoding, CPU tiling, host--device transfers, stitching, $p_{99}$ aggregation, \textit{izif} discriminator passes, and morphological post-processing.
+\end{enumerate}
+
+% ==========================================================================
+\section{Experimental Results}\label{sec:results}
+% ==========================================================================
+
+\subsection{Training Convergence and Validation Calibration}\label{sec:train_val}
+
+Under seed 42, Conv-AE converged smoothly: training loss decreased from 0.15072 (epoch 5) to 0.13987 (epoch 35), achieving its optimal validation checkpoint (\texttt{best\_conv\_ae.pt}, epoch 35) with $\mathrm{val\_AUROC}=0.9963$, $\mathrm{val\_AUPRC}=0.9974$, $\mathrm{val\_F1}=0.9736$, and a mean normal reconstruction residual of $0.01820$; early stopping triggered at epoch 50. In a preliminary normal-only stability verification conducted across three independent random seeds (42, 123, 2024 on 997 normal frames), Conv-AE yielded virtually identical validation reconstruction losses (0.1385, 0.1384, and 0.1385), confirming stable single-stage optimization.
+
+By contrast, f-AnoGAN completed 100 WGAN-GP epochs (critic loss evolving from $-50.47$ at epoch 10 to $-33.94$ at epoch 100; generator loss from 269.73 to 366.91), followed by Stage 2 \textit{izif} encoder training whose combined loss decreased from 0.07225 (epoch 5) to 0.04340 (epoch 25: image MSE 0.01157, feature MSE 0.03183), reaching its best validation checkpoint (\texttt{best\_f\_anogan.pt}, epoch 25; early stop at epoch 35) with $\mathrm{val\_AUROC}=0.9704$, $\mathrm{val\_AUPRC}=0.9807$, $\mathrm{val\_F1}=0.9284$, $\mathrm{val\_izif\_AUROC}=0.9761$, and mean normal residual $0.03319$. Notably, Conv-AE's normal reconstruction residual ($0.01820$) is \textbf{45.2\% lower} than f-AnoGAN's ($0.03319$), directly yielding a much tighter frozen anomaly threshold ($\tauimg = 0.2310$ vs.\ $0.4590$).
+
+\subsection{Held-Out Test Performance and Statistical Significance \texorpdfstring{($N=624$)}{(N = 624)}}\label{sec:main_results}
+
+Table~\ref{tab:main_metrics} reports full held-out test metrics with 10,000-resample 95\% bootstrap confidence intervals, and Table~\ref{tab:sig_tests} reports pairwise DeLong and exact McNemar hypothesis tests. Corresponding ROC/PR curves and score distributions are shown in Figs.~\ref{fig:roc_pr} and~\ref{fig:score_dist}.
+
+\begin{pubtab}
+\centering
+\caption{Held-out test performance ($N=624$: 149 normal, 475 anomalous; seed 42) using frozen validation thresholds. Bracketed values denote 95\% stratified bootstrap confidence intervals ($B=10{,}000$). Best values are shown in \textbf{bold}.}
+\label{tab:main_metrics}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Evaluation Metric} & \textbf{Conv-AE ($p_{99}$)} & \textbf{f-AnoGAN ($p_{99}$)} & \textbf{f-AnoGAN (\textit{izif})} \\
+\midrule
+Image AUROC (target $\ge 0.85$) & \textbf{0.9934} [0.9848, 0.9988] & 0.9780 [0.9683, 0.9859] & 0.9014 [0.8690, 0.9314] \\
+Image AUPRC & \textbf{0.9976} [0.9940, 0.9996] & 0.9935 [0.9907, 0.9958] & 0.9613 [0.9485, 0.9734] \\
+Image F1-Score (frozen $\tau^*$) & \textbf{0.9874} [0.9801, 0.9937] & 0.9487 [0.9341, 0.9620] & 0.9244 [0.9077, 0.9403] \\
+Image Precision & \textbf{0.9833} [0.9711, 0.9937] & 0.9631 [0.9468, 0.9782] & 0.9353 [0.9160, 0.9543] \\
+Image Recall (Sensitivity) & \textbf{0.9916} [0.9832, 0.9979] & 0.9347 [0.9116, 0.9558] & 0.9137 [0.8884, 0.9368] \\
+Image Specificity (frozen $\tau^*$) & \textbf{0.9463} [0.9060, 0.9799] & 0.8859 [0.8322, 0.9329] & 0.7987 [0.7315, 0.8591] \\
+Image Accuracy & \textbf{0.9808} [0.9696, 0.9904] & 0.9231 [0.9022, 0.9423] & 0.8862 [0.8622, 0.9103] \\
+Balanced Accuracy & \textbf{0.9689} [0.9488, 0.9857] & 0.9103 [0.8816, 0.9366] & 0.8562 [0.8214, 0.8897] \\
+Matthews Corr.\ Coeff.\ (MCC) & \textbf{0.9468} [0.9152, 0.9735] & 0.7964 [0.7414, 0.8478] & 0.6955 [0.6316, 0.7582] \\
+\midrule
+Confusion Matrix (TP / TN / FP / FN) & \textbf{471 / 141 / 8 / 4} & 444 / 132 / 17 / 31 & 434 / 119 / 30 / 41 \\
+Mean Score (Normal vs.\ Anomalous) & 0.1579 vs.\ 0.3363 & 0.3791 vs.\ 0.5716 & 0.2909 vs.\ 0.6847 \\
+Median Score Ratio (Anom / Norm) & \textbf{2.21$\times$} (0.3359 / 0.1522) & 1.60$\times$ (0.5823 / 0.3630) & 2.03$\times$ (0.5306 / 0.2619) \\
+Normal Pixel FPR ($\taupx$, $\ge 25$~px) & \textbf{0.0475\%} (146,802 px) & 0.0501\% (154,643 px) & N/A (patch scalar) \\
+Pixel-Map Specificity (0 comp./149) & \textbf{0.0738} (11 / 149) & 0.0201 (3 / 149) & N/A (patch scalar) \\
+\bottomrule
+\end{tabular}%
+}
+\end{pubtab}
+
+\begin{pubtab}
+\centering
+\caption{Pairwise statistical significance tests on the held-out test set ($N=624$): two-sided DeLong's test for correlated AUROCs and exact two-sided McNemar's test at frozen validation thresholds.}
+\label{tab:sig_tests}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+ & \multicolumn{4}{c}{\textbf{DeLong's Test (AUROC)}} & \multicolumn{3}{c}{\textbf{Exact McNemar's Test}} \\
+\cmidrule(lr){2-5} \cmidrule(lr){6-8}
+\textbf{Model Comparison ($A$ vs.\ $B$)} & $\Delta\mathrm{AUROC}$ & 95\% CI of $\Delta$ & $z$ & $p$-value & $n_{10}$ / $n_{01}$ & $\chi^2_{\mathrm{cc}}$ & $p_{\mathrm{exact}}$ \\
+\midrule
+Conv-AE ($p_{99}$) vs.\ f-AnoGAN ($p_{99}$) & $+0.0155$ & $[+0.0050, +0.0259]$ & 2.902 & $\mathbf{3.71\times 10^{-3}}$ & 43 / 7 & 24.50 & $\mathbf{2.10\times 10^{-7}}$ \\
+Conv-AE ($p_{99}$) vs.\ f-AnoGAN (\textit{izif}) & $+0.0921$ & $[+0.0614, +0.1227]$ & 5.882 & $\mathbf{4.05\times 10^{-9}}$ & 67 / 8 & 44.85 & $\mathbf{1.01\times 10^{-12}}$ \\
+f-AnoGAN ($p_{99}$) vs.\ f-AnoGAN (\textit{izif}) & $+0.0766$ & $[+0.0458, +0.1073]$ & 4.884 & $\mathbf{1.04\times 10^{-6}}$ & 50 / 27 & 6.29 & $\mathbf{1.17\times 10^{-2}}$ \\
+Conv-AE ($p_{99}$) vs.\ Lux-only baseline & $+0.2961$ & $[+0.2497, +0.3424]$ & 12.524 & $\mathbf{5.55\times 10^{-36}}$ & --- & --- & --- \\
+\bottomrule
+\end{tabular}%
+}
+\end{pubtab}
+
+Three key empirical findings emerge:
+\begin{enumerate}
+    \item \textbf{Statistically Significant Superiority of Conv-AE:} Although all three scorers surpass the 0.85 AUROC benchmark, Conv-AE dominates across every metric, achieving $+1.55$ percentage points (pp) higher AUROC (DeLong $z=2.902$, $p=0.0037$), $+3.87$~pp higher F1-score, and $+15.04$~pp higher MCC (0.9468 vs.\ 0.7964, with completely non-overlapping 95\% bootstrap CIs). At the frozen validation thresholds, Conv-AE makes only 12 total errors (8 FP, 4 FN) compared to 48 errors for f-AnoGAN $p_{99}$ (17 FP, 31 FN)---an 87.1\% reduction in false negatives and 52.9\% reduction in false positives---confirmed as highly significant by exact McNemar's test ($n_{10}=43$ vs.\ $n_{01}=7$, $p=2.10\times 10^{-7}$).
+    \item \textbf{Pre-Stitch Residual $p_{99}$ Outperforms Discriminator-Feature \textit{izif}:} Within f-AnoGAN, $p_{99}$ pixel-residual scoring beats the native \textit{izif} score by $+7.66$~pp AUROC (DeLong $p=1.04\times 10^{-6}$) and $+10.09$~pp MCC (0.7964 vs.\ 0.6955). As shown in Section~\ref{sec:spatial}, \textit{izif} suffers catastrophic degradation at $\mathrm{wp6}$ (AUROC 0.4760), indicating that global discriminator features are overly sensitive to framing and illumination shifts compared to localized patch residuals.
+    \item \textbf{Necessity of Patch-Level $p_{99}$ Aggregation Over Raw Binary Masks:} Although pixelwise false positive rates across the $308{,}966{,}400$ normal test pixels are tiny (0.0475\% for Conv-AE; 0.0501\% for f-AnoGAN), requiring zero connected components $\ge 25$~px per $1920\times 1080$ frame yields a pixel-map specificity of merely 7.38\% (11/149) for Conv-AE and 2.01\% (3/149) for f-AnoGAN. Nearly every normal full-HD frame contains minor isolated joint or glare residuals; hence, aggregating via the pre-stitch maximum patch $p_{99}$ score against $\tauimg$ is indispensable to achieve 94.63\% operational specificity.
+\end{enumerate}
+
+\begin{pubfig}
+\centering
+\includegraphics[width=\textwidth]{fig_roc_pr_curves.pdf}
+\caption{Held-out image-level discriminative curves ($N=624$, seed 42): (a) ROC curves with zoomed high-sensitivity/low-FPR inset, and (b) Precision--Recall curves relative to the 0.761 anomalous prevalence baseline.}
+\label{fig:roc_pr}
+\end{pubfig}
+
+\begin{pubfig}
+\centering
+\includegraphics[width=\textwidth]{fig_score_distributions.pdf}
+\caption{Held-out image anomaly score distributions ($S_{\mathrm{img}}$, pre-stitch $p_{99}$) and frozen validation decision boundaries $\tauimg$: (a) Conv-AE exhibits clean separation (median ratio $2.21\times$; 8 FP, 4 FN); (b) f-AnoGAN displays wider normal residual spread (median ratio $1.60\times$; 17 FP, 31 FN).}
+\label{fig:score_dist}
+\end{pubfig}
+
+\subsection{Illumination Confounding Diagnostics and 1-to-1 Lux-Matched Validation}\label{sec:lux_diag}
+
+Because normal sessions (Nov 25, test median 109.0~lux) and the anomalous session (Nov 27, test median 130.0~lux) differ in ambient illuminance, a naive lux-only classifier achieves AUROC = 0.6974 (95\% DeLong CI $[0.6526, 0.7422]$). Crucially, however, three converging quantitative diagnostics rule out ambient illuminance as an inflating shortcut for Conv-AE (Fig.~\ref{fig:lux_diag} and Table~\ref{tab:lux_match}):
+
+\begin{enumerate}
+    \item \textbf{Opposite-Sign Within-Class Illuminance Correlation:} If the detector were exploiting the brighter Nov 27 lighting as a proxy for anomalies, ambient lux would correlate \emph{positively} with anomaly scores. Instead, within-class Spearman correlations between \texttt{lux} and Conv-AE $p_{99}$ are significantly \emph{negative} in both classes: $\rho=-0.442$ ($p=1.71\times 10^{-8}$) in normal frames and $\rho=-0.207$ ($p=5.54\times 10^{-6}$) in anomalous frames. The same negative slope is even more pronounced for filtered binary mask pixel area ($\ge 25$~px): $\rho=-0.684$ ($p=7.30\times 10^{-22}$) in normal frames and $\rho=-0.601$ ($p=5.11\times 10^{-48}$) in anomalous frames (Fig.~\ref{fig:lux_diag}b). Physically, dimmer indoor lighting (47--80~lux) under unlocked AE/AWB increases camera sensor noise and edge blur, raising reconstruction error; thus, the brighter Nov 27 session actually \emph{depressed} anomalous reconstruction residuals, making detection harder rather than easier. Indeed, Conv-AE's two largest false-negative margins occurred at the brightest extremes (\path{frame_1365_wp5} at 154~lux and \path{frame_1170_wp6} at 160~lux), while its worst false positive occurred in low light (\path{frame_01272_wp4} at 65~lux).
+    \item \textbf{Strict 1-to-1 Nearest-Neighbor Lux Matching:} Removing the illuminance shift altogether by pairing each normal test frame 1-to-1 without replacement against an anomalous frame within a $\pm 2$~lux caliper ($N=246$: 123 normal vs.\ 123 anomalous) yields statistically indistinguishable illuminance distributions (median 112.0 vs.\ 113.0~lux; Mann--Whitney $p=0.919$) and collapses the lux-only classifier to pure chance (AUROC = 0.5038). On this strictly lux-matched cohort, Conv-AE's performance \emph{increases} to \textbf{AUROC = 0.9997}, AUPRC = 0.9997, F1 = 0.9801, Recall = 1.0000 (5 FP, \textbf{0 FN}), and MCC = 0.9601, while f-AnoGAN ($p_{99}$) drops to AUROC = 0.9614 (F1 = 0.8889, 17 FP, 11 FN), widening Conv-AE's statistically significant lead to $\Delta\mathrm{AUROC}=+0.0383$ (DeLong $z=3.265$, $p=0.0011$). Consistent results hold at a $\pm 5$~lux caliper ($N=294$: Conv-AE AUROC 0.9972 vs.\ f-AnoGAN 0.9617; DeLong $p=6.39\times 10^{-4}$) and across the full overlapping range $[49, 142]$~lux ($N=493$: Conv-AE AUROC 0.9944 vs.\ f-AnoGAN 0.9728).
+    \item \textbf{Cross-Session Normal Stability:} Comparing the two normal test sessions captured sequentially on Nov 25 (\texttt{FirstSession}, $n=63$, median 109.0~lux vs.\ \texttt{FirstSession2}, $n=86$, median 109.0~lux; lux Mann--Whitney $p=0.532$) shows a small inter-session baseline shift in Conv-AE median score (0.1327 vs.\ 0.1566; Mann--Whitney $p=0.018$), yet both medians remain far below $\tauimg=0.2310$ and well separated from the anomalous median (0.3359).
+\end{enumerate}
+
+\begin{pubtab}
+\centering
+\caption{Illumination confounding control and strict 1-to-1 nearest-neighbor lux-matched evaluation.}
+\label{tab:lux_match}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Evaluation Subset} & \textbf{$N$ (Norm/Anom)} & \textbf{Med.\ Lux (MWU $p$)} & \textbf{Lux-Only AUROC} & \textbf{Conv-AE AUROC (F1)} & \textbf{f-AnoGAN $p_{99}$ AUROC (F1)} & \textbf{DeLong $p$} \\
+\midrule
+Full held-out test & 624 (149 / 475) & 109.0 vs.\ 130.0 ($3.40\times 10^{-13}$) & 0.6974 & \textbf{0.9934} (0.9874) & 0.9780 (0.9487) & $3.71\times 10^{-3}$ \\
+Strict overlap $[49,142]$~lux & 493 (148 / 345) & 109.0 vs.\ 117.0 ($4.55\times 10^{-3}$) & 0.5805 & \textbf{0.9944} (0.9856) & 0.9728 (0.9337) & $8.57\times 10^{-4}$ \\
+1:1 Matched ($\pm 5$~lux) & 294 (147 / 147) & 109.0 vs.\ 111.0 (0.593) & 0.5180 & \textbf{0.9972} (0.9735) & 0.9617 (0.8919) & $6.39\times 10^{-4}$ \\
+1:1 Matched ($\pm 2$~lux) & 246 (123 / 123) & 112.0 vs.\ 113.0 (\textbf{0.919}) & \textbf{0.5038} & \textbf{0.9997} (0.9801) & 0.9614 (0.8889) & $1.09\times 10^{-3}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{pubtab}
+
+\begin{pubfig}
+\centering
+\includegraphics[width=\textwidth]{fig_lux_diagnostics.pdf}
+\caption{Quantitative illumination confounding diagnostics on the held-out test set ($N=624$): (a) Conv-AE $p_{99}$ anomaly score vs.\ ambient illuminance showing \emph{negative} within-class slopes ($\rho=-0.442$ normal, $\rho=-0.207$ anomalous) and clean separation across the $[49, 142]$~lux overlap band; (b) filtered binary mask pixel area ($\ge 25$~px, log scale) vs.\ illuminance showing strong negative correlation in both classes ($\rho=-0.684$ normal, $\rho=-0.601$ anomalous).}
+\label{fig:lux_diag}
+\end{pubfig}
+
+\subsection{Spatial Stratification Across Waypoints and Error Forensics}\label{sec:spatial}
+
+Table~\ref{tab:waypoint} and Fig.~\ref{fig:waypoint} disaggregate test performance across the six corridor waypoints ($\mathrm{wp1}$--$\mathrm{wp6}$). Errors are not uniformly distributed; instead, they reflect distinct physical and architectural failure modes:
+\begin{itemize}
+    \item \textbf{Waypoint $\mathrm{wp1}$:} Both models achieve perfect separation (AUROC = 1.0000, 0 FP, 0 FN).
+    \item \textbf{Waypoint $\mathrm{wp2}$ (Specular Glare Zone):} Overhead luminaire reflections directly intersect tile joints; f-AnoGAN ($p_{99}$) accumulates \textbf{12 of its 17 total false positives} here (70.6\%), whereas Conv-AE produces only 2 FPs (margins $+0.0177$ and $+0.0050$ above $\tauimg$).
+    \item \textbf{Waypoint $\mathrm{wp3}$ (High-Threshold Missed Detections):} f-AnoGAN ($p_{99}$) suffers \textbf{24 of its 31 total false negatives} here (77.4\%, F1 = 0.8235), because its elevated normal residual floor forces $\tauimg=0.4590$, masking moderate defect peaks; Conv-AE records 0 FP and only 1 FN (AUROC = 0.9995, F1 = 0.9937).
+    \item \textbf{Waypoint $\mathrm{wp4}$ (Diagonal Grout Joint Zone):} Conv-AE concentrates \textbf{6 of its 8 total false positives} at $\mathrm{wp4}$ (AUROC = 0.9640), where five FPs exceed $\tauimg$ by narrow margins ($+0.0051$ to $+0.0123$) along a prominent diagonal tile joint and one low-light outlier (\path{frame_01272_wp4}, 65~lux) reaches 0.3374.
+    \item \textbf{Waypoint $\mathrm{wp6}$ (\textit{izif} Feature Collapse):} Both $p_{99}$ models achieve AUROC = 1.0000 (1 FN for Conv-AE, 2 FN for f-AnoGAN), whereas f-AnoGAN (\textit{izif}) collapses to AUROC = 0.4760---confirming that discriminator feature-space distance can invert under localized corridor framing differences.
+\end{itemize}
+
+\begin{pubtab}
+\centering
+\caption{Per-waypoint held-out test breakdown across the 5.7~m laboratory corridor ($N=624$, seed 42).}
+\label{tab:waypoint}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Waypoint} & \textbf{$N$ (Norm/Anom)} & \textbf{Med.\ Lux (N/A)} & \textbf{Conv-AE AUROC (FP/FN)} & \textbf{f-AnoGAN $p_{99}$ AUROC (FP/FN)} & \textbf{f-AnoGAN \textit{izif} AUROC} \\
+\midrule
+\texttt{wp1} & 103 (24 / 79) & 76.0 / 87.0   & \textbf{1.0000} (0 / 0) & \textbf{1.0000} (0 / 0) & \textbf{1.0000} \\
+\texttt{wp2} & 104 (26 / 78) & 86.0 / 105.0  & 0.9985 (\textbf{2} / 0) & \textbf{0.9990} (12 / 0) & 0.9310 \\
+\texttt{wp3} & 106 (26 / 80) & 116.0 / 137.0 & \textbf{0.9995} (0 / \textbf{1}) & 0.9707 (0 / 24) & 0.9851 \\
+\texttt{wp4} & 105 (25 / 80) & 108.0 / 129.0 & 0.9640 (6 / \textbf{1}) & \textbf{0.9920} (0 / 4) & 0.9680 \\
+\texttt{wp5} & 104 (24 / 80) & 124.0 / 152.5 & \textbf{0.9927} (\textbf{0} / 1) & 0.9922 (5 / 1) & \textbf{1.0000} \\
+\texttt{wp6} & 102 (24 / 78) & 139.5 / 158.0 & \textbf{1.0000} (0 / \textbf{1}) & \textbf{1.0000} (0 / 2) & 0.4760 \\
+\bottomrule
+\end{tabular}%
+}
+\end{pubtab}
+
+\begin{pubfig}
+\centering
+\includegraphics[width=\textwidth]{fig_waypoint_analysis.pdf}
+\caption{Spatial stratification across waypoints $\mathrm{wp1}$--$\mathrm{wp6}$: (a) image-level AUROC illustrating f-AnoGAN (\textit{izif}) collapse at $\mathrm{wp6}$; (b) stacked FP and FN counts highlighting f-AnoGAN's glare FPs at $\mathrm{wp2}$ (12) and threshold FNs at $\mathrm{wp3}$ (24) vs.\ Conv-AE's localized joint FPs at $\mathrm{wp4}$ (6).}
+\label{fig:waypoint}
+\end{pubfig}
+
+\subsection{Qualitative Localization Analysis (TP, FP, and FN Cases)}\label{sec:qualitative}
+
+Figs.~\ref{fig:qual_convae} and~\ref{fig:qual_fanogan} present representative four-panel qualitative galleries (original 1080p frame, stitched reconstruction, continuous residual map $R(u,v)$, and auxiliary $\ge 25$~px binary mask) for TP, FP, and FN test frames. On the shared anomalous TP frame \path{frame_0621_wp3} (136.0~lux), Conv-AE faithfully erases the dark surface marks in the reconstruction, yielding crisp residual peaks ($>0.35$) and pre-stitch score $\Simg=0.2960$ at patch $\#8$ ($y=0, x=1640$)---compared to 0.1583 if $p_{99}$ were computed on the stitched full-frame canvas---while suppressing the lower-right ceiling luminaire reflection below $\tauimg$. On the exact same frame, f-AnoGAN detects the marks ($\Simg=0.5061$ at patch $\#9$, $y=0, x=1664$, vs.\ 0.2576 stitched global) but introduces a spurious greenish chromatic artifact along the upper-left wall baseboard (Fig.~\ref{fig:qual_fanogan}a).
+
+Inspecting failure cases visually confirms the spatial forensics of Section~\ref{sec:spatial}: Conv-AE's representative FP (\path{frame_01092_wp4}, $\Simg=0.2410$, Fig.~\ref{fig:qual_convae}b) stems from slight edge blurring along a high-contrast diagonal grout joint, while its FN (\path{frame_0984_wp4}, $\Simg=0.1887$, Fig.~\ref{fig:qual_convae}c) contains a tiny dark mark adjacent to the joint whose pixel area is too small to push the patch $p_{99}$ above $\tauimg=0.2310$ (even though the residual map visibly pinpoints the mark). Conversely, f-AnoGAN's FP (\path{frame_01086_wp2}, $\Simg=0.4819$, Fig.~\ref{fig:qual_fanogan}b) is triggered by intense specular glare intersecting a tile joint, and its FN (\path{frame_0747_wp3}, $\Simg=0.4408$, Fig.~\ref{fig:qual_fanogan}c) exhibits clear visual response on the tape marks yet falls beneath its inflated threshold $\tauimg=0.4590$.
+
+\begin{pubfig}
+\centering
+\includegraphics[width=\textwidth]{fig_qualitative_convae.pdf}
+\caption{Qualitative four-panel inspection gallery for Conv-AE on held-out test frames: (a) True Positive (\texttt{frame\_0621\_wp3}), cleanly suppressing dark marks while tolerating lower-right specular glare; (b) False Positive (\texttt{frame\_01092\_wp4}) along a diagonal ceramic tile joint; (c) False Negative (\texttt{frame\_0984\_wp4}) caused by a tiny mark adjacent to the joint.}
+\label{fig:qual_convae}
+\end{pubfig}
+
+\begin{pubfig}
+\centering
+\includegraphics[width=\textwidth]{fig_qualitative_fanogan.pdf}
+\caption{Qualitative four-panel inspection gallery for f-AnoGAN ($p_{99}$) on held-out test frames: (a) True Positive (\texttt{frame\_0621\_wp3}), displaying spurious greenish coloration along the upper-left wall baseboard; (b) False Positive (\texttt{frame\_01086\_wp2}) driven by intense overhead luminaire glare and tile joint; (c) False Negative (\texttt{frame\_0747\_wp3}) where visible anomaly peaks fall beneath the elevated decision boundary $\tauimg=0.4590$.}
+\label{fig:qual_fanogan}
+\end{pubfig}
+
+\subsection{GPU Inference Latency and Throughput Microbenchmark}\label{sec:latency}
+
+Table~\ref{tab:latency} and Fig.~\ref{fig:latency} summarize pure GPU inference timing on the RTX 3060 (12~GB VRAM; 50 warm-up + 200 CUDA-synchronized iterations). Conv-AE outperforms f-AnoGAN across both batch granularities: 1.37~ms median (P95 1.57~ms; 730.67~patches/s) per single $256\times 256$ patch versus 1.42~ms (P95 1.84~ms; 701.87~patches/s), and \textbf{44.01~ms median} (P95 44.44~ms; \textbf{22.72~frames/s}) per 60-patch full-HD batch versus 46.13~ms (P95 47.18~ms; 21.68~frames/s). Even though Conv-AE carries more total inference parameters (21.17M vs.\ 13.03M) due to its dense $512\cdot 8^2 \leftrightarrow 256$ bottleneck, its shallower 5-stage convolutional hierarchy avoids f-AnoGAN's sixth $512\to 512$ spatial convolutional stage in both $E_z$ and $G$, yielding a 2.12~ms median (2.74~ms P95) latency advantage per frame batch. As declared in Section~\ref{sec:stats_protocol}, these timings bound GPU kernel execution only; end-to-end operational cycle time including camera acquisition, JPEG decoding, host--device transfers, and decision logic must be profiled separately during closed-loop deployment.
+
+\begin{pubtab}
+\centering
+\caption{Pure GPU inference microbenchmark on NVIDIA GeForce RTX 3060 (12~GB VRAM; \texttt{reconstruct\_and\_residual()}, 50 warm-up + 200 CUDA-synchronized iterations; excludes I/O, H2D/D2H transfers, stitching, and post-processing).}
+\label{tab:latency}
+\resizebox{0.92\textwidth}{!}{%
+\begin{tabular}{@{}llcc@{}}
+\toprule
+\textbf{Processing Granularity} & \textbf{Metric} & \textbf{Conv-AE} & \textbf{f-AnoGAN ($E_z+G$)} \\
+\midrule
+Single patch ($256\times 256$~px, $B=1$) & Median latency (ms) & \textbf{1.37} & 1.42 \\
+                                         & P95 latency (ms) & \textbf{1.57} & 1.84 \\
+                                         & Throughput (patches/s) & \textbf{730.67} & 701.87 \\
+\addlinespace[3pt]
+Full-HD batch (60 patches, $B=60$)       & Median latency (ms) & \textbf{44.01} & 46.13 \\
+                                         & P95 latency (ms) & \textbf{44.44} & 47.18 \\
+                                         & Effective throughput (frames/s) & \textbf{22.72} & 21.68 \\
+\bottomrule
+\end{tabular}%
+}
+\end{pubtab}
+
+\begin{pubfig}
+\centering
+\includegraphics[width=0.92\textwidth]{fig_gpu_latency.pdf}
+\caption{Pure GPU kernel latency microbenchmark (\texttt{reconstruct\_and\_residual()}) on NVIDIA GeForce RTX 3060 (12~GB): (a) single $256\times 256$ patch latency and (b) 60-patch full-HD batch latency and effective throughput.}
+\label{fig:latency}
+\end{pubfig}
+
+% ==========================================================================
+\section{Discussion and Limitations}\label{sec:discussion}
+% ==========================================================================
+
+\subsection{Deterministic SSIM+L1 Autoencoding vs.\ Adversarial Reconstruction}\label{sec:disc_models}
+
+Our controlled field evaluation yields an instructive finding for practitioners deploying unsupervised inspection on mobile platforms: a single-stage deterministic Conv-AE optimized with $\mathrm{SSIM}+\mathrm{L1}$ loss significantly outperforms a two-stage adversarial f-AnoGAN across all discriminative metrics (DeLong $p=0.0037$, exact McNemar $p=2.10\times 10^{-7}$), operates with 45.2\% lower normal reconstruction error, trains in a single phase without critic-to-generator instability, and executes faster on GPU. Mechanistically, two factors explain this behavior in tiled indoor scenes. First, minimizing $\mathrm{SSIM}+\mathrm{L1}$ directly anchors local luminance, contrast, and structural geometry of repetitive ceramic tiles and grout lines, whereas WGAN-GP prioritizes distributional realism of generated patches over exact pixel alignment, inducing chromatic drift (such as the greenish baseboard tint in Fig.~\ref{fig:qual_fanogan}a) and elevated baseline residuals over specular luminaire glare ($\mathrm{wp2}$). Second, because f-AnoGAN's normal residual floor is nearly double Conv-AE's, calibrating $\tauimg$ on validation shifts the decision boundary upward to 0.4590, causing 31 subtle anomalous frames (24 in $\mathrm{wp3}$) to fall undetected.
+
+Equally important is the scoring granularity insight: computing $p_{99}$ on each $256\times 256$ patch \emph{before} full-frame stitching preserves local high-contrast anomaly peaks (e.g., 0.2960 vs.\ 0.1583 stitched on \path{frame_0621_wp3}), whereas raw binary pixel-map triggering ($\ge 25$~px) fails operationally (7.38\% normal specificity) because $1920\times 1080$ real-world floors almost invariably contain isolated edge residuals on tile joints or glare.
+
+\subsection{Illuminance Sensitivity vs.\ Residual Session Confounding}\label{sec:disc_confound}
+
+Our confounding diagnostics (Section~\ref{sec:lux_diag}) reveal a nuanced relationship between ambient lighting and reconstruction-based UAD. Contrary to the intuitive fear that brighter anomalous captures (median 130 vs.\ 109~lux) acted as a shortcut cue, within-class correlations prove that higher ambient illuminance \emph{reduces} both $p_{99}$ scores and binary mask area, likely because automatic exposure lowers ISO sensor noise under brighter lighting. Eliminating the illuminance discrepancy via 1-to-1 nearest-neighbor matching ($\pm 2$~lux, $N=246$, lux-only AUROC = 0.5038) actually improves Conv-AE to AUROC = 0.9997 (0 FN). Nevertheless, strict scientific rigor requires distinguishing \emph{ambient illuminance confounding} (which we have quantitatively ruled out) from \emph{residual day-level session and mounting confounding}: because all anomalous frames still originate from a single date (Nov 27) and a single defect setup (\path{mount_01_dark_tape}), subtle unmeasured factors such as auto white-balance shifts or camera micro-pose drift cannot be fully excluded without capturing both normal and diverse anomalous classes within the same session and holding out entire sessions for testing.
+
+\subsection{Threats to Validity and Roadmap for Operational Scaling}\label{sec:limitations}
+
+To ensure transparent scientific reporting and guide subsequent work toward full multi-site deployment, we explicitly identify five scope limitations:
+\begin{enumerate}
+    \item \textbf{Multi-Session and Defect Diversity:} Experiments cover one laboratory corridor (6 waypoints, $\sim 5.7$~m), one ceramic tile finish, and induced dark surface marks. Generalization across vinyl, polished concrete, matte tile, and diverse defect morphologies (liquids, scuffs, cracks, low-contrast stains) with same-session normal/anomalous captures and held-out mounting setups remains essential future work.
+    \item \textbf{Absence of Pixel-Level Ground-Truth Masks:} Because manual pixel annotations were not collected (\path{has_pixel_masks = false}), pixel-level localization metrics (Pixel AUROC, Pixel AUPRC, AUPRO~\cite{bergmann2021mvtec_ijcv}, and AUPIMO~\cite{bertoldo2024aupimo}) could not be computed. Annotating a stratified test subset is a high-priority extension.
+    \item \textbf{Single Comparative Seed and Unablated Architectural Factors:} While preliminary normal-only convergence was verified across three seeds (42, 123, 2024), the full held-out comparative run used seed 42; furthermore, Conv-AE and f-AnoGAN differ simultaneously in latent dimension ($256$ vs.\ $128$), convolutional depth (5 vs.\ 6 stages), and objective ($\mathrm{SSIM}+\mathrm{L1}$ vs.\ WGAN-GP + \textit{izif}). Multi-seed runs (3--5 seeds) and controlled ablations isolating $z_{\dim}$, loss weights, and \path{roi_bbox} baseboard cropping are planned.
+    \item \textbf{Modern Pretrained-Feature Baselines:} Benchmarking Conv-AE against modern embedding, distillation, and foundation-model detectors---specifically PatchCore~\cite{roth2022patchcore}, PaDiM~\cite{defard2021padim}, Reverse Distillation~\cite{deng2022rd4ad}, EfficientAD~\cite{batzner2024efficientad}, and Dinomaly~\cite{guo2025dinomaly}---on both the Temi dataset and public studio benchmarks (MVTec AD \texttt{tile}/\texttt{carpet} and VisA) will clarify the accuracy--latency--memory trade-off for onboard mobile deployment.
+    \item \textbf{End-to-End Edge Deployment:} Operational deployment should lock manual camera exposure and white balance (\path{ae_awb_locked = true}), configure an upper-border \path{roi_bbox} crop to exclude wall baseboards, export Conv-AE to ONNX/TensorRT with FP16/INT8 quantization, and profile end-to-end wall-clock cycle time from frame acquisition to alert generation on embedded hardware.
+\end{enumerate}
+
+% ==========================================================================
+\section{Conclusions}\label{sec:conclusions}
+% ==========================================================================
+
+We designed, integrated, and rigorously audited an unsupervised visual surface anomaly detection pipeline on an autonomous Temi mobile robot coupled with a Samsung Galaxy Tab A9+ tablet for flat indoor floor inspection. Using strict navigation stabilization filtering, 2,000~ms burst deduplication, and SHA-256 non-overlap verification, 5,049 raw $1920\times 1080$ captures across six corridor waypoints were consolidated into 1,678 traceable frames without burst leakage across splits. On the held-out test set ($N=624$), a deterministic 5-stage Conv-AE trained exclusively on normal $256\times 256$ patches with $\mathrm{SSIM}+\mathrm{L1}$ loss achieved image-level AUROC = 0.9934, AUPRC = 0.9976, F1 = 0.9874, specificity = 0.9463, and MCC = 0.9468, significantly outperforming f-AnoGAN under both $p_{99}$ residual scoring (AUROC = 0.9780; DeLong $p=0.0037$, exact McNemar $p=2.10\times 10^{-7}$) and \textit{izif} scoring (AUROC = 0.9014; DeLong $p=4.05\times 10^{-9}$) while running faster on an RTX 3060 GPU (44.01 vs.\ 46.13~ms per 60-patch batch). Crucially, within-class illuminance correlations and 1-to-1 lux-matched evaluations ($\pm 2$~lux caliper, lux-only AUROC = 0.5038, Conv-AE AUROC = 0.9997) demonstrate that ambient illuminance differences did not artificially inflate detection performance. Together with full public release of the code, audit manifests, and 5,049-frame Hugging Face dataset, these findings establish Conv-AE with pre-stitch patch $p_{99}$ aggregation as a strong, interpretable, and computationally efficient candidate for closed-loop mobile robotic floor inspection.

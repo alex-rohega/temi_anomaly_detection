@@ -1,0 +1,83 @@
+% ==========================================================================
+% Generic Preprint Entry Point (Standalone Q1/Q2 Referee Draft)
+% Shares sections/abstract.tex, sections/body.tex, figures/, references.bib
+% ==========================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.4cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{xurl}
+\usepackage{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{setspace}
+\usepackage{authblk}
+
+\graphicspath{{figures/}}
+\newenvironment{pubfig}{\begin{figure}[t]}{\end{figure}}
+\newenvironment{pubtab}{\begin{table}[t]}{\end{table}}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!55!black,
+  citecolor=blue!55!black,
+  urlcolor=blue!55!black,
+  pdftitle={Unsupervised Visual Surface Anomaly Detection for Autonomous Mobile Floor Inspection},
+  pdfauthor={Alex Roberto Hernandez Garcia and Gadi Orellana}
+}
+
+\captionsetup{font=small,labelfont=bf}
+\onehalfspacing
+
+\newcommand{\tauimg}{\tau_{\mathrm{img}}^*}
+\newcommand{\tauizif}{\tau_{\mathrm{izif}}^*}
+\newcommand{\taupx}{\tau_{\mathrm{px}}}
+\newcommand{\Simg}{S_{\mathrm{img}}}
+\newcommand{\Sizif}{S_{\mathrm{izif}}}
+
+\title{\textbf{Unsupervised Visual Surface Anomaly Detection for Autonomous Mobile Floor Inspection: Patch-Level Reconstruction, Illumination Confounding Diagnostics, and Real-Time GPU Evaluation}}
+
+\author[1,*]{Alex Roberto Hern\'andez Garc\'ia}
+\author[1]{Gadi Orellana}
+\affil[1]{School of Engineering, Data Science and Artificial Intelligence Engineering, Universidad Tecnol\'ogica Centroamericana (UNITEC), San Pedro Sula, Cort\'es, Honduras}
+\affil[*]{Corresponding author. Repository and dataset: \url{https://github.com/alex-rohega/temi_anomaly_detection}}
+
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\input{sections/abstract}
+
+\medskip
+\noindent\textbf{Keywords:} Unsupervised anomaly detection $\cdot$ Autonomous mobile robot inspection $\cdot$ Convolutional autoencoder $\cdot$ f-AnoGAN $\cdot$ Illumination confounding diagnostics $\cdot$ Real-time GPU inference
+\end{abstract}
+
+\input{sections/body}
+
+\section*{Declarations}
+
+\paragraph{Funding.} This research received no specific grant from any funding agency in the public, commercial, or not-for-profit sectors. Hardware and laboratory facilities were provided by the School of Engineering at Universidad Tecnol\'ogica Centroamericana (UNITEC), Campus San Pedro Sula.
+
+\paragraph{Competing Interests.} The authors declare that they have no competing financial or non-financial interests relevant to the content of this article.
+
+\paragraph{Data and Code Availability.} All pipeline source code, cryptographic split manifests, frame traceability registries, held-out predictions, and verification scripts (\path{verify_audit.py} and \path{statistical_diagnostics.py}) are publicly available at \url{https://github.com/alex-rohega/temi_anomaly_detection} (capture application at \url{https://github.com/alex-rohega/temiinspector}). The complete 5,049-frame RGB dataset with SLAM pose and illuminance metadata ($\approx 3.8$~GB) is publicly hosted on Hugging Face at \url{https://huggingface.co/datasets/Alex-rohega/Temi-anomaly-detection}.
+
+\paragraph{Author Contributions.} A.R.H.G.\ conceived the study, implemented the robotic capture and PyTorch modeling pipelines, curated the dataset, conducted the experiments and statistical verification, and drafted the manuscript. G.O.\ supervised the research design, provided technical advising, and reviewed the manuscript. Both authors read and approved the final version.
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

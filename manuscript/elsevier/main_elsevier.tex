@@ -1,0 +1,98 @@
+% ==========================================================================
+% Elsevier Journal Template (elsarticle.cls)
+% Suitable for:
+%   - Measurement (SJR Q1 / JCR Q1)
+%   - Robotics and Autonomous Systems (SJR Q1 / JCR Q1)
+%   - Engineering Applications of Artificial Intelligence (SJR Q1 / JCR Q1)
+%   - Computers in Industry / Image and Vision Computing (SJR Q1)
+% Tip: Switch [preprint,12pt] to [final,5p,times,twocolumn] for camera-ready proof
+%      (and change pubfig/pubtab to figure*/table* if using twocolumn).
+% ==========================================================================
+\documentclass[preprint,12pt]{elsarticle}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{xurl}
+\usepackage[colorlinks=true,allcolors=blue!55!black]{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\graphicspath{{../figures/}}
+\emergencystretch=1.5em
+\newenvironment{pubfig}{\begin{figure}[t]}{\end{figure}}
+\newenvironment{pubtab}{\begin{table}[t]}{\end{table}}
+
+\newcommand{\tauimg}{\tau_{\mathrm{img}}^*}
+\newcommand{\tauizif}{\tau_{\mathrm{izif}}^*}
+\newcommand{\taupx}{\tau_{\mathrm{px}}}
+\newcommand{\Simg}{S_{\mathrm{img}}}
+\newcommand{\Sizif}{S_{\mathrm{izif}}}
+
+\journal{Measurement}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Unsupervised Visual Surface Anomaly Detection for Autonomous Mobile Floor Inspection: Patch-Level Reconstruction, Illumination Confounding Diagnostics, and Real-Time GPU Evaluation}
+
+\author[unitec]{Alex Roberto Hern\'andez Garc\'ia\corref{cor1}}
+\cortext[cor1]{Corresponding author. Code and audit artifacts: \url{https://github.com/alex-rohega/temi_anomaly_detection}}
+\author[unitec]{Gadi Orellana}
+
+\affiliation[unitec]{organization={School of Engineering, Data Science and Artificial Intelligence Engineering, Universidad Tecnol\'ogica Centroamericana (UNITEC)},
+            city={San Pedro Sula},
+            state={Cort\'es},
+            country={Honduras}}
+
+\begin{abstract}
+\input{../sections/abstract}
+\end{abstract}
+
+%% Graphical abstract / Research highlights (Elsevier submission requirement)
+\begin{highlights}
+\item Audited 5,049-frame (1,678 unique) Temi SLAM + Tab A9+ 1080p floor inspection dataset.
+\item Conv-AE significantly beats f-AnoGAN (AUROC 0.9934 vs.\ 0.9780; DeLong $p=0.0037$).
+\item Exact McNemar ($p=2.10\times 10^{-7}$) confirms 87.1\% fewer FN and 52.9\% fewer FP.
+\item Negative lux--residual correlation and 1:1 lux matching (AUROC 0.9997) rule out lux shortcut.
+\item Pure RTX 3060 GPU 60-patch batch inference reaches 44.01~ms median (22.72~frames/s).
+\end{highlights}
+
+\begin{keyword}
+Unsupervised anomaly detection \sep
+Autonomous mobile robot inspection \sep
+Convolutional autoencoder \sep
+f-AnoGAN \sep
+Illumination confounding diagnostics \sep
+Real-time GPU inference
+\end{keyword}
+
+\end{frontmatter}
+
+\input{../sections/body}
+
+\section*{CRediT Authorship Contribution Statement}
+\textbf{Alex Roberto Hern\'andez Garc\'ia:} Conceptualization, Methodology, Software, Data curation, Investigation, Formal analysis, Validation, Visualization, Writing -- original draft.
+\textbf{Gadi Orellana:} Supervision, Methodology, Writing -- review \& editing.
+
+\section*{Declaration of Competing Interest}
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Data and Code Availability}
+All pipeline source code, cryptographic split manifests, frame traceability registries, held-out predictions, and verification scripts (\path{verify_audit.py} and \path{statistical_diagnostics.py}) are publicly available at \url{https://github.com/alex-rohega/temi_anomaly_detection} (capture application: \url{https://github.com/alex-rohega/temiinspector}). The complete 5,049-frame RGB dataset with SLAM pose and illuminance metadata ($\approx 3.8$~GB) is publicly hosted on Hugging Face at \url{https://huggingface.co/datasets/Alex-rohega/Temi-anomaly-detection}.
+
+\section*{Funding}
+This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{../references}
+
+\end{document}
