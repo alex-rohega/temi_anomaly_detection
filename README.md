@@ -237,12 +237,13 @@ A complete English Q1/Q2 journal manuscript—built from a single shared source 
 | **IEEE** | `IEEEtran.cls` | *IEEE Trans. Autom. Sci. Eng.*, *IEEE TIM*, *IEEE RA-L* | [`manuscript/ieee/main_ieee.tex`](manuscript/ieee/main_ieee.tex) | [`main_ieee.pdf`](manuscript/ieee/main_ieee.pdf) (15 pp.) |
 | **MDPI** | `Definitions/mdpi.cls` | *Sensors*, *Robotics*, *Applied Sciences* | [`manuscript/mdpi/main_mdpi.tex`](manuscript/mdpi/main_mdpi.tex) | [`main_mdpi.pdf`](manuscript/mdpi/main_mdpi.pdf) (20 pp.) |
 | **ACM** | `acmart.cls` | *ACM Trans. Cyber-Phys. Syst.*, *ACM Trans. Intell. Syst. Technol.* | [`manuscript/acm/main_acm.tex`](manuscript/acm/main_acm.tex) | [`main_acm.pdf`](manuscript/acm/main_acm.pdf) (22 pp.) |
+| **TMLR (Diamond OA, \$0 APC)** | [`tmlr.sty`](manuscript/tmlr/tmlr.sty) | *Transactions on Machine Learning Research* (Scopus Q2, OpenReview, double-blind) | [`manuscript/tmlr/main_tmlr.tex`](manuscript/tmlr/main_tmlr.tex) | [`main_tmlr.pdf`](manuscript/tmlr/main_tmlr.pdf) (21 pp.) |
 
-Rebuild all six PDFs (or an individual publisher target) from [`manuscript/`](manuscript/):
+Rebuild all seven PDFs (or an individual publisher target) from [`manuscript/`](manuscript/):
 
 ```bash
 cd manuscript
-make all        # builds preprint, springer, elsevier, ieee, mdpi, acm
-make springer   # or: elsevier | ieee | mdpi | acm | preprint
+make all        # builds preprint, springer, elsevier, ieee, mdpi, acm, tmlr
+make tmlr       # or: springer | elsevier | ieee | mdpi | acm | preprint
 make clean      # removes LaTeX auxiliary files while keeping compiled PDFs
 ```

@@ -1,0 +1,111 @@
+% ==========================================================================
+% Transactions on Machine Learning Research (TMLR) — Diamond Open Access ($0 APC)
+% Official unmodified style file (tmlr.sty & tmlr.bst from JmlrOrg/tmlr-style-file)
+%
+% Double-blind submission (default):   \usepackage{tmlr}
+% Camera-ready after acceptance:       \usepackage[accepted]{tmlr}
+% De-anonymized preprint (e.g. arXiv): \usepackage[preprint]{tmlr}
+% ==========================================================================
+\documentclass[10pt]{article}
+\usepackage{tmlr}
+% If accepted, comment out \usepackage{tmlr} above and uncomment:
+%\usepackage[accepted]{tmlr}
+% For a de-anonymized preprint without TMLR header:
+%\usepackage[preprint]{tmlr}
+
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{xurl}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\graphicspath{{../figures/}}
+\newenvironment{pubfig}{\begin{figure}[t]}{\end{figure}}
+\newenvironment{pubtab}{\begin{table}[t]}{\end{table}}
+
+% Author-year natbib mapping for shared sections/body.tex without modifying tmlr.sty
+\newcommand{\citeinline}[2]{\citet{#2}}
+\let\cite\citep
+
+% Automatic anonymization synced with tmlr.sty's \if@accepted flag
+\makeatletter
+\if@accepted
+  \newcommand{\anon}[2]{#1}
+  \hypersetup{
+    colorlinks=true,
+    allcolors=blue!55!black,
+    pdftitle={Unsupervised Visual Surface Anomaly Detection for Autonomous Mobile Floor Inspection},
+    pdfauthor={Alex Roberto Hernandez Garcia and Gadi Orellana}
+  }
+\else
+  \newcommand{\anon}[2]{#2}
+  \hypersetup{
+    colorlinks=true,
+    allcolors=blue!55!black,
+    pdftitle={Unsupervised Visual Surface Anomaly Detection for Autonomous Mobile Floor Inspection},
+    pdfauthor={}
+  }
+\fi
+\makeatother
+
+\newcommand{\tauimg}{\tau_{\mathrm{img}}^*}
+\newcommand{\tauizif}{\tau_{\mathrm{izif}}^*}
+\newcommand{\taupx}{\tau_{\mathrm{px}}}
+\newcommand{\Simg}{S_{\mathrm{img}}}
+\newcommand{\Sizif}{S_{\mathrm{izif}}}
+
+\title{Unsupervised Visual Surface Anomaly Detection for Autonomous Mobile Floor Inspection: Patch-Level Reconstruction, Illumination Confounding Diagnostics, and Real-Time GPU Evaluation}
+
+% Hidden automatically when \usepackage{tmlr} is active (double-blind review)
+\author{\name Alex Roberto Hern\'andez Garc\'ia \email alex.hernandezbac@gmail.com \\
+      \addr School of Engineering, Data Science and Artificial Intelligence Engineering\\
+      Universidad Tecnol\'ogica Centroamericana (UNITEC), San Pedro Sula, Honduras\\
+      ORCID: 0009-0003-8245-454X
+      \AND
+      \name Gadi Orellana \\
+      \addr School of Engineering, Data Science and Artificial Intelligence Engineering\\
+      Universidad Tecnol\'ogica Centroamericana (UNITEC), San Pedro Sula, Honduras}
+
+\def\month{MM}  % Insert 2-digit month for camera-ready version
+\def\year{2026} % Insert 4-digit year for camera-ready version
+\def\openreview{\url{https://openreview.net/forum?id=XXXX}} % Insert OpenReview link after acceptance
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\input{../sections/abstract}
+\end{abstract}
+
+\input{../sections/body}
+
+\subsubsection*{Broader Impact Statement}
+This work studies automated visual detection of physical floor surface defects (scuffs, marks, and surface anomalies) using a downward-facing tablet camera mounted on an indoor mobile service robot. All collected imagery depicts empty ceramic laboratory floor tiles and contains no human subjects, faces, or personally identifiable information. In operational facility deployments, mobile camera platforms operating in shared corridors could inadvertently capture bystanders or be repurposed for worker monitoring; practitioners should therefore enforce strict downward camera geometry, region-of-interest floor cropping, on-device processing without persistent storage of raw frames containing people, and transparent facility-level privacy disclosures. Computationally, favoring a compact deterministic autoencoder (21.17M parameters, 44.01~ms per 60-patch frame on a single mid-range RTX 3060 GPU) over heavier adversarial or multi-stage foundation pipelines lowers inference energy consumption and hardware barriers for resource-constrained institutions.
+
+\makeatletter
+\if@accepted
+\subsubsection*{Author Contributions}
+Alex Roberto Hern\'andez Garc\'ia conceived the study, implemented the robotic capture and PyTorch modeling pipelines, curated the dataset, conducted the experiments and statistical verification, and drafted the manuscript. Gadi Orellana supervised the research design, provided technical advising, and reviewed the manuscript.
+
+\subsubsection*{Acknowledgments}
+The authors thank the Artificial Intelligence Laboratory at Universidad Tecnol\'ogica Centroamericana (UNITEC), Campus San Pedro Sula, for providing access to the Temi Platform robot, laboratory corridor, and GPU workstation.
+
+\subsubsection*{Reproducibility and Data Availability}
+All pipeline source code, cryptographic split manifests, frame traceability registries, held-out predictions, and verification scripts (\path{verify_audit.py} and \path{statistical_diagnostics.py}) are publicly available at \url{https://github.com/alex-rohega/temi_anomaly_detection} (capture application: \url{https://github.com/alex-rohega/temiinspector}). The complete 5,049-frame RGB dataset with SLAM pose and illuminance metadata ($\approx 3.8$~GB) is publicly hosted on Hugging Face at \url{https://huggingface.co/datasets/Alex-rohega/Temi-anomaly-detection}.
+\else
+\subsubsection*{Reproducibility Statement}
+All pipeline source code, cryptographic split manifests, frame traceability registries, held-out predictions, and deterministic verification scripts (\path{verify_audit.py} and \path{statistical_diagnostics.py}) are provided in anonymized supplementary form for double-blind peer review, and both the codebase and the complete 5,049-frame RGB dataset with SLAM pose and illuminance metadata will be linked publicly upon acceptance.
+\fi
+\makeatother
+
+\bibliography{../references}
+\bibliographystyle{tmlr}
+
+\end{document}

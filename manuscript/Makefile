@@ -1,8 +1,8 @@
 # Build all publisher-ready manuscript PDFs from shared sections/body.tex and references.bib
 
-.PHONY: all preprint springer elsevier ieee mdpi acm clean
+.PHONY: all preprint springer elsevier ieee mdpi acm tmlr clean
 
-all: preprint springer elsevier ieee mdpi acm
+all: preprint springer elsevier ieee mdpi acm tmlr
 
 preprint:
 	pdflatex -interaction=nonstopmode main.tex
@@ -25,6 +25,9 @@ mdpi:
 acm:
 	cd acm && pdflatex -interaction=nonstopmode main_acm.tex && bibtex main_acm && pdflatex -interaction=nonstopmode main_acm.tex && pdflatex -interaction=nonstopmode main_acm.tex
 
+tmlr:
+	cd tmlr && pdflatex -interaction=nonstopmode main_tmlr.tex && bibtex main_tmlr && pdflatex -interaction=nonstopmode main_tmlr.tex && pdflatex -interaction=nonstopmode main_tmlr.tex
+
 clean:
 	rm -f *.aux *.bbl *.blg *.log *.out *.toc
 	rm -f springer/*.aux springer/*.bbl springer/*.blg springer/*.log springer/*.out springer/*.spl
@@ -32,3 +35,4 @@ clean:
 	rm -f ieee/*.aux ieee/*.bbl ieee/*.blg ieee/*.log ieee/*.out
 	rm -f mdpi/*.aux mdpi/*.bbl mdpi/*.blg mdpi/*.log mdpi/*.out mdpi/*.fff mdpi/*.ttt mdpi/*.end
 	rm -f acm/*.aux acm/*.bbl acm/*.blg acm/*.log acm/*.out acm/*.cut
+	rm -f tmlr/*.aux tmlr/*.bbl tmlr/*.blg tmlr/*.log tmlr/*.out
