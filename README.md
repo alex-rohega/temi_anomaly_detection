@@ -232,7 +232,7 @@ A complete English Q1/Q2 journal manuscript—built from a single shared source 
 | Publisher / Format | Class File | Target Journals (Examples) | Entry Point | Compiled PDF |
 | :--- | :--- | :--- | :--- | :--- |
 | **Generic Preprint** | `article.cls` | arXiv / Preprint / Peer Review | [`manuscript/main.tex`](manuscript/main.tex) | [`main.pdf`](manuscript/main.pdf) (25 pp.) |
-| **Springer Nature** | `sn-jnl.cls` | *J. Intell. Robot. Syst.*, *Mach. Vis. Appl.*, *Appl. Intell.* | [`manuscript/springer/main_springer.tex`](manuscript/springer/main_springer.tex) | [`main_springer.pdf`](manuscript/springer/main_springer.pdf) (26 pp.) |
+| **Springer Nature** | `sn-jnl.cls` | *J. Intell. Robot. Syst.*, *Mach. Vis. Appl.*, *Appl. Intell.* | [`manuscript/springer/main_springer.tex`](manuscript/springer/main_springer.tex) | [`main_springer.pdf`](manuscript/springer/main_springer.pdf) (27 pp.) |
 | **Elsevier** | `elsarticle.cls` | *Measurement*, *Robot. Auton. Syst.*, *Eng. Appl. Artif. Intell.* | [`manuscript/elsevier/main_elsevier.tex`](manuscript/elsevier/main_elsevier.tex) | [`main_elsevier.pdf`](manuscript/elsevier/main_elsevier.pdf) (34 pp.) |
 | **IEEE** | `IEEEtran.cls` | *IEEE Trans. Autom. Sci. Eng.*, *IEEE TIM*, *IEEE RA-L* | [`manuscript/ieee/main_ieee.tex`](manuscript/ieee/main_ieee.tex) | [`main_ieee.pdf`](manuscript/ieee/main_ieee.pdf) (15 pp.) |
 | **MDPI** | `Definitions/mdpi.cls` | *Sensors*, *Robotics*, *Applied Sciences* | [`manuscript/mdpi/main_mdpi.tex`](manuscript/mdpi/main_mdpi.tex) | [`main_mdpi.pdf`](manuscript/mdpi/main_mdpi.pdf) (20 pp.) |
