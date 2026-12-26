@@ -1,6 +1,32 @@
 # Temi Surface Anomaly Detection
 
-Unsupervised surface anomaly detection and localization pipeline for **Temi Platform + Samsung Galaxy Tab A9+** (`1920×1080` inspection frames), comparing a **Convolutional Autoencoder (`Conv-AE`, Level A baseline)** and **`f-AnoGAN` (Level B, Schlegl et al., 2019)**, with Phase 0 validation support for **MVTec AD** (`tile`, `carpet`).
+**End-to-end unsupervised visual floor inspection on an autonomous mobile robot—with real 1080p robotic telemetry, burst-aware anti-leakage splits, formal illumination confounding diagnostics, and deterministic audit scripts.**
+
+[Preprint PDF](manuscript/main.pdf) · [Hugging Face Dataset (5,049 frames)](https://huggingface.co/datasets/Alex-rohega/Temi-anomaly-detection) · [Android Capture App (`temiinspector`)](https://github.com/alex-rohega/temiinspector) · [Audit & Verification](#audit-artifacts--verification)
+
+---
+
+## Highlights
+
+- **Real Mobile-Robot Dataset (Public):** `5,049` native `1920×1080` RGB floor frames captured across 6 SLAM waypoints (`wp1`–`wp6`) on a **Temi Platform + Samsung Galaxy Tab A9+** with synchronized SLAM pose, ambient illuminance (`47–161 lux`), navigation state, and SHA-256 digests.
+- **Anti-Leakage Protocol:** Strict `STATIC_STABILIZED` filtering and `2,000 ms` burst deduplication reduce `5,049` raw captures to `1,678` unique frames partitioned chronologically by burst with **0 shared bursts** and **0 shared SHA-256 hashes** across splits (`verify_audit.py`).
+- **Deterministic Conv-AE Beats Adversarial f-AnoGAN:** Trained solely on normal `256×256` overlapping patches (`60` patches/frame) with frozen validation thresholds, **Conv-AE (`SSIM+L1`)** reaches **0.9934 AUROC / 0.9976 AUPRC / 0.9874 F1 / 0.9468 MCC** on `N = 624` held-out frames—significantly outperforming **f-AnoGAN** (`0.9780` $p_{99}$, DeLong $p = 0.0037$, exact McNemar $p = 2.10 \times 10^{-7}$; `0.9014` *izif*, $p = 4.05 \times 10^{-9}$) with **87.1% fewer false negatives** and **52.9% fewer false positives**.
+- **Illumination Confounding Ruled Out:** Because normal and anomalous sessions were captured on separate days (`109` vs. `130 lux`), within-class Spearman correlations confirm brighter lighting *lowers* reconstruction error ($\rho = -0.442$ normal, $\rho = -0.207$ anomalous), and strict **1:1 nearest-neighbor lux matching ($\pm 2$ lux, $N = 246$)** collapses a lux-only baseline to chance (`0.5038` AUROC) while Conv-AE rises to **0.9997 AUROC** (`0` FN).
+- **Scoped Real-Time GPU Throughput:** `44.01 ms` median (`22.72 frames/s`) per 60-patch full-HD batch on an RTX 3060 12 GB (pure GPU forward + residual kernel timing; see [Benchmark Scope](#held-out-evaluation-results-temi-dataset-seed-42)).
+
+### Visual Highlights
+
+![Conv-AE qualitative TP, FP, and FN gallery](manuscript/figures/fig_qualitative_convae.png)
+*Qualitative localization on held-out 1080p Temi frames: (a) True Positive (`frame_0621_wp3`) isolating surface marks while suppressing overhead luminaire glare, (b) False Positive (`frame_01092_wp4`) along a diagonal grout joint, and (c) False Negative (`frame_0984_wp4`) from a tiny mark near a joint.*
+
+![Illumination confounding diagnostics](manuscript/figures/fig_lux_diagnostics.png)
+*Illumination confounding audit (`N = 624`): negative within-class lux correlations confirm brighter lighting lowers residuals rather than acting as a shortcut cue.*
+
+---
+
+## Overview
+
+This repository implements an unsupervised surface anomaly detection and localization pipeline comparing a **Convolutional Autoencoder (`Conv-AE`, Level A baseline)** and **`f-AnoGAN` (Level B, Schlegl et al., 2019)** on `1920×1080` Temi robot inspection imagery, with Phase 0 validation support for **MVTec AD** (`tile`, `carpet`).
 
 ---
 
@@ -225,25 +251,32 @@ python3 audit_artifacts/verify_audit.py --check_gallery
 
 ---
 
-## Publication Manuscript & Multi-Publisher LaTeX Ports
+## Preprint Manuscript
 
-A complete English Q1/Q2 journal manuscript—built from a single shared source of truth ([`manuscript/sections/abstract.tex`](manuscript/sections/abstract.tex), [`manuscript/sections/body.tex`](manuscript/sections/body.tex), [`manuscript/references.bib`](manuscript/references.bib), and vector figures in [`manuscript/figures/`](manuscript/figures/))—is ported to all major engineering, robotics, and computer vision publisher LaTeX classes:
+The full technical preprint—built from [`manuscript/main.tex`](manuscript/main.tex), [`manuscript/sections/`](manuscript/sections/), [`manuscript/references.bib`](manuscript/references.bib), and vector figures in [`manuscript/figures/`](manuscript/figures/)—is available directly in this repository:
 
-| Publisher / Format | Class File | Target Journals (Examples) | Entry Point | Compiled PDF |
-| :--- | :--- | :--- | :--- | :--- |
-| **Generic Preprint** | `article.cls` | arXiv / Preprint / Peer Review | [`manuscript/main.tex`](manuscript/main.tex) | [`main.pdf`](manuscript/main.pdf) (25 pp.) |
-| **Springer Nature** | `sn-jnl.cls` | *J. Intell. Robot. Syst.*, *Mach. Vis. Appl.*, *Appl. Intell.* | [`manuscript/springer/main_springer.tex`](manuscript/springer/main_springer.tex) | [`main_springer.pdf`](manuscript/springer/main_springer.pdf) (27 pp.) |
-| **Elsevier** | `elsarticle.cls` | *Measurement*, *Robot. Auton. Syst.*, *Eng. Appl. Artif. Intell.* | [`manuscript/elsevier/main_elsevier.tex`](manuscript/elsevier/main_elsevier.tex) | [`main_elsevier.pdf`](manuscript/elsevier/main_elsevier.pdf) (34 pp.) |
-| **IEEE** | `IEEEtran.cls` | *IEEE Trans. Autom. Sci. Eng.*, *IEEE TIM*, *IEEE RA-L* | [`manuscript/ieee/main_ieee.tex`](manuscript/ieee/main_ieee.tex) | [`main_ieee.pdf`](manuscript/ieee/main_ieee.pdf) (15 pp.) |
-| **MDPI** | `Definitions/mdpi.cls` | *Sensors*, *Robotics*, *Applied Sciences* | [`manuscript/mdpi/main_mdpi.tex`](manuscript/mdpi/main_mdpi.tex) | [`main_mdpi.pdf`](manuscript/mdpi/main_mdpi.pdf) (20 pp.) |
-| **ACM** | `acmart.cls` | *ACM Trans. Cyber-Phys. Syst.*, *ACM Trans. Intell. Syst. Technol.* | [`manuscript/acm/main_acm.tex`](manuscript/acm/main_acm.tex) | [`main_acm.pdf`](manuscript/acm/main_acm.pdf) (22 pp.) |
-| **TMLR (Diamond OA, \$0 APC)** | [`tmlr.sty`](manuscript/tmlr/tmlr.sty) | *Transactions on Machine Learning Research* (Scopus Q2, OpenReview, double-blind) | [`manuscript/tmlr/main_tmlr.tex`](manuscript/tmlr/main_tmlr.tex) | [`main_tmlr.pdf`](manuscript/tmlr/main_tmlr.pdf) (21 pp.) |
+- **Preprint PDF:** [`manuscript/main.pdf`](manuscript/main.pdf) (25 pp.)
 
-Rebuild all seven PDFs (or an individual publisher target) from [`manuscript/`](manuscript/):
+To rebuild the PDF from [`manuscript/`](manuscript/):
 
 ```bash
 cd manuscript
-make all        # builds preprint, springer, elsevier, ieee, mdpi, acm, tmlr
-make tmlr       # or: springer | elsevier | ieee | mdpi | acm | preprint
-make clean      # removes LaTeX auxiliary files while keeping compiled PDFs
+make            # compiles main.tex -> main.pdf
+make clean      # removes LaTeX auxiliary files while keeping main.pdf
 ```
+
+---
+
+## Citation
+
+If you use this codebase, audit protocol, or dataset in your work, please cite:
+
+```bibtex
+@misc{hernandez2026temi_ad,
+  title  = {Unsupervised Visual Surface Anomaly Detection for Autonomous Mobile Floor Inspection: Patch-Level Reconstruction, Illumination Confounding Diagnostics, and Real-Time GPU Evaluation},
+  author = {Hern{\'a}ndez Garc{\'i}a, Alex Roberto and Orellana, Gadi},
+  year   = {2026},
+  url    = {https://github.com/alex-rohega/temi_anomaly_detection}
+}
+```
+
